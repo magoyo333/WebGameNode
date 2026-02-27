@@ -1,0 +1,392 @@
+@import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700;900&display=swap');
+
+body,
+html {
+    margin: 0;
+    padding: 0;
+    width: 100vw;
+    height: 100vh;
+    background-color: #0b0c10;
+    overflow: hidden;
+    font-family: 'Orbitron', sans-serif;
+    color: #fff;
+    cursor: none;
+    /* Custom cursor used */
+}
+
+/* Custom Circle Cursor */
+#custom-cursor {
+    position: fixed;
+    top: 50%;
+    left: 50%;
+    width: 60px;
+    height: 60px;
+    border: 4px solid cyan;
+    border-radius: 50%;
+    transform: translate(-50%, -50%);
+    pointer-events: none;
+    z-index: 10000;
+    box-shadow: 0 0 10px cyan, inset 0 0 10px cyan;
+    transition: width 0.1s, height 0.1s, border-color 0.2s;
+}
+
+#custom-cursor.active {
+    border-color: #ff00ff;
+    box-shadow: 0 0 15px #ff00ff, inset 0 0 15px #ff00ff;
+    width: 70px;
+    height: 70px;
+}
+
+#custom-cursor.ultimate-ready {
+    border-color: #ffcc00;
+    box-shadow: 0 0 25px #ffcc00, inset 0 0 15px #ffcc00;
+    animation: ultimate-glow 0.5s infinite alternate;
+}
+
+@keyframes ultimate-glow {
+    from {
+        filter: brightness(1);
+        transform: translate(-50%, -50%) scale(1);
+    }
+
+    to {
+        filter: brightness(1.5);
+        transform: translate(-50%, -50%) scale(1.1);
+    }
+}
+
+canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+}
+
+/* UI Overlays */
+#ui-layer {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+    /* Let canvas capture mouse unless on button */
+}
+
+/* Top HUD */
+#hud {
+    position: absolute;
+    top: 20px;
+    left: 0;
+    width: 100%;
+    display: flex;
+    justify-content: space-between;
+    padding: 0 40px;
+    box-sizing: border-box;
+    font-size: 24px;
+    text-shadow: 0 0 10px white;
+    z-index: 100;
+    pointer-events: auto;
+    /* Let it be visible */
+}
+
+/* In-Game HUD */
+#ingame-hud {
+    position: absolute;
+    top: 20px;
+    width: 100%;
+    text-align: center;
+    font-size: 32px;
+    font-weight: bold;
+    color: #fff;
+    text-shadow: 0 0 10px white;
+    pointer-events: none;
+}
+
+#score-text {
+    margin-bottom: 10px;
+    color: #00ffff;
+    text-shadow: 0 0 10px #00ffff;
+}
+
+/* Panels */
+.panel {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    background: rgba(10, 10, 15, 0.9);
+    border: 2px solid rgba(0, 255, 255, 0.3);
+    padding: 40px;
+    border-radius: 20px;
+    text-align: center;
+    box-shadow: 0 0 50px rgba(0, 255, 255, 0.1);
+    pointer-events: auto;
+    backdrop-filter: blur(10px);
+}
+
+.panel.hidden,
+.hidden {
+    display: none !important;
+}
+
+.neon-title {
+    font-size: 4rem;
+    margin: 0 0 10px 0;
+    color: #0ff;
+    text-shadow:
+        0 0 5px #fff,
+        0 0 10px #fff,
+        0 0 20px #0ff,
+        0 0 40px #0ff,
+        0 0 80px #0ff;
+}
+
+.neon-title.small {
+    font-size: 2.5rem;
+    margin-bottom: 30px;
+}
+
+.neon-title.text-red {
+    color: #ff003c;
+    text-shadow:
+        0 0 5px #fff,
+        0 0 10px #fff,
+        0 0 20px #ff003c,
+        0 0 40px #ff003c,
+        0 0 80px #ff003c;
+}
+
+.subtitle {
+    font-size: 1.5rem;
+    color: #ff00ff;
+    letter-spacing: 5px;
+    margin-bottom: 40px;
+    text-shadow: 0 0 10px #ff00ff;
+}
+
+/* Neon Button */
+.neon-button {
+    background: transparent;
+    border: 2px solid #0ff;
+    color: #0ff;
+    font-family: inherit;
+    font-size: 1.2rem;
+    font-weight: bold;
+    padding: 15px 40px;
+    cursor: none;
+    /* rely on custom cursor */
+    border-radius: 5px;
+    box-shadow: 0 0 10px #0ff, inset 0 0 10px #0ff;
+    transition: all 0.2s ease;
+    display: block;
+    margin: 20px auto;
+    outline: none;
+    letter-spacing: 2px;
+}
+
+.neon-button:hover {
+    background: #0ff;
+    color: #000;
+    box-shadow: 0 0 20px #0ff, inset 0 0 10px #0ff, 0 0 40px #0ff;
+}
+
+.neon-button.secondary {
+    border-color: #ff00ff;
+    color: #ff00ff;
+    box-shadow: 0 0 10px #ff00ff, inset 0 0 10px #ff00ff;
+}
+
+.neon-button.secondary:hover {
+    background: #ff00ff;
+    color: #000;
+    box-shadow: 0 0 20px #ff00ff, inset 0 0 10px #ff00ff, 0 0 40px #ff00ff;
+}
+
+/* Skill Tree Overhaul */
+#skill-tree-viewport {
+    background: radial-gradient(circle at center, #0f101a 0%, #050508 100%);
+    box-shadow: inset 0 0 50px rgba(0, 0, 0, 0.8);
+}
+
+.skill-node {
+    width: 50px;
+    height: 50px;
+    background: #0a0a0f;
+    border: 2px solid #333;
+    border-radius: 4px;
+    /* Square with slight rounding */
+    position: absolute;
+    transform: translate(-50%, -50%);
+    cursor: pointer;
+    transition: box-shadow 0.3s, border-color 0.3s;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    font-size: 24px;
+    z-index: 5;
+    box-sizing: border-box;
+}
+
+.skill-node::before {
+    content: '';
+    position: absolute;
+    top: -4px;
+    right: -4px;
+    bottom: -4px;
+    left: -4px;
+    border: 1px solid rgba(255, 255, 255, 0.05);
+    pointer-events: none;
+    border-radius: 6px;
+}
+
+.skill-node.unlocked {
+    border-color: #0ff;
+    box-shadow: 0 0 15px rgba(0, 255, 255, 0.4), inset 0 0 5px rgba(0, 255, 255, 0.2);
+}
+
+.skill-node.available {
+    border-color: #ff00ff;
+    box-shadow: 0 0 10px rgba(255, 0, 255, 0.3);
+    animation: pulse-node 2s infinite;
+}
+
+.skill-node.locked {
+    opacity: 0.6;
+    background: #050505;
+}
+
+.skill-node:hover {
+    z-index: 10;
+    box-shadow: 0 0 20px white;
+    border-color: white;
+}
+
+/* SVG Connection Lines */
+#skill-tree-svg line {
+    stroke-width: 3;
+    stroke: #222;
+    transition: stroke 0.5s, stroke-width 0.5s;
+}
+
+#skill-tree-svg line.active {
+    stroke: #0ff;
+    stroke-width: 4;
+    filter: drop-shadow(0 0 5px #0ff);
+}
+
+/* Tooltip */
+#skill-tooltip {
+    transition: opacity 0.15s ease-out;
+}
+
+#skill-tooltip.hidden {
+    opacity: 0;
+}
+
+@keyframes pulse-node {
+    0% {
+        transform: translate(-50%, -50%) scale(1);
+        box-shadow: 0 0 10px rgba(255, 0, 255, 0.3);
+    }
+
+    50% {
+        transform: translate(-50%, -50%) scale(1.05);
+        box-shadow: 0 0 20px rgba(255, 0, 255, 0.6);
+    }
+
+    100% {
+        transform: translate(-50%, -50%) scale(1);
+        box-shadow: 0 0 10px rgba(255, 0, 255, 0.3);
+    }
+}
+
+@keyframes pulse {
+    0% {
+        box-shadow: 0 0 5px rgba(255, 0, 255, 0.5);
+    }
+
+    50% {
+        box-shadow: 0 0 20px rgba(255, 0, 255, 0.8);
+    }
+
+    100% {
+        box-shadow: 0 0 5px rgba(255, 0, 255, 0.5);
+    }
+}
+
+/* Item Inventory */
+.item-slot {
+    aspect-ratio: 1 / 1;
+    background: rgba(255, 255, 255, 0.05);
+    border: 2px solid #555;
+    border-radius: 10px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 2.5rem;
+    cursor: none;
+    transition: all 0.2s ease;
+    position: relative;
+    overflow: hidden;
+}
+
+.item-slot:hover {
+    background: rgba(255, 255, 255, 0.1);
+    transform: scale(1.05);
+    border-color: #0ff;
+    box-shadow: 0 0 15px rgba(0, 255, 255, 0.3);
+}
+
+.item-slot.selected {
+    border-color: #0ff;
+    box-shadow: 0 0 20px #0ff, inset 0 0 10px #0ff;
+    background: rgba(0, 255, 255, 0.1);
+}
+
+.item-slot.equipped::after {
+    content: 'E';
+    position: absolute;
+    top: 5px;
+    right: 5px;
+    font-size: 0.8rem;
+    background: #00ff00;
+    color: #000;
+    padding: 2px 6px;
+    border-radius: 3px;
+    font-weight: bold;
+    box-shadow: 0 0 5px #00ff00;
+}
+
+/* Rarity Colors */
+.rarity-common {
+    border-color: #aaa !important;
+}
+
+.rarity-rare {
+    border-color: #007bff !important;
+}
+
+.rarity-epic {
+    border-color: #8a2be2 !important;
+}
+
+.rarity-special {
+    border-color: #ffcc00 !important;
+}
+
+#item-grid::-webkit-scrollbar {
+    width: 8px;
+}
+
+#item-grid::-webkit-scrollbar-track {
+    background: rgba(0, 0, 0, 0.2);
+}
+
+#item-grid::-webkit-scrollbar-thumb {
+    background: #333;
+    border-radius: 4px;
+}
+
+#item-grid::-webkit-scrollbar-thumb:hover {
+    background: #444;
+}
