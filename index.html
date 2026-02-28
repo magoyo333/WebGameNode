@@ -33,82 +33,104 @@
             <button id="btn-skill-tree" class="neon-button secondary">SKILL TREE</button>
         </div>
 
-        <!-- Skill Tree Panel -->
+        <!-- Skill Tree Panel (RPG Style) -->
         <div id="skill-panel" class="panel hidden"
-            style="width: 90%; height: 85%; padding: 0; overflow: hidden; display: flex; flex-direction: column;">
-            <div
-                style="padding: 20px; flex-shrink: 0; display: flex; justify-content: space-between; align-items: center; background: rgba(0,0,0,0.5); z-index: 10;">
-                <h2 class="neon-title small" style="margin: 0;">SKILL TREE</h2>
-                <div id="skill-tree-sp" style="color: #ff00ff; font-size: 20px; font-weight: bold;">SP: 0</div>
-                <div style="display: flex; gap: 10px;">
-                    <button id="btn-reset-skills" class="neon-button"
-                        style="margin: 0; padding: 5px 15px; font-size: 0.9rem; border-color: #ff003c; color: #ff003c; box-shadow: 0 0 5px #ff003c;">RESET</button>
-                    <button id="btn-back" class="neon-button secondary"
-                        style="margin: 0; padding: 5px 15px; font-size: 0.9rem;">BACK</button>
+            style="width:92%;height:88%;padding:0;overflow:hidden;display:flex;flex-direction:row;border-radius:4px;border:3px solid #2a2a3a;background:#0a0a12;">
+
+            <!-- Left Stat Panel -->
+            <div id="skill-stat-panel">
+                <div class="skill-stat-header">Upgrades</div>
+                <div class="skill-stat-row">
+                    <span class="skill-stat-icon" style="color:#ff4455;">&#9829;</span>
+                    <div class="skill-stat-bar-wrap">
+                        <div class="skill-stat-bar" id="stat-bar-hp" style="background:#c0392b;width:0%;"></div>
+                    </div>
+                    <span class="skill-stat-val" id="stat-val-hp" style="color:#ff4455;">0</span>
                 </div>
+                <div class="skill-stat-row">
+                    <span class="skill-stat-icon" style="color:#cc66ff;">&#10022;</span>
+                    <div class="skill-stat-bar-wrap">
+                        <div class="skill-stat-bar" id="stat-bar-mp" style="background:#8833cc;width:0%;"></div>
+                    </div>
+                    <span class="skill-stat-val" id="stat-val-mp" style="color:#cc66ff;">0</span>
+                </div>
+                <div class="skill-stat-row">
+                    <span class="skill-stat-icon" style="color:#dddd44;font-size:10px;letter-spacing:-1px;">SP</span>
+                    <div class="skill-stat-bar-wrap" style="flex:1;"></div>
+                    <span class="skill-stat-val" id="stat-val-sp" style="color:#dddd44;">0</span>
+                </div>
+                <div style="flex:1;"></div>
+                <!-- hidden SP value used by script -->
+                <div id="skill-tree-sp" style="display:none;">0</div>
+                <button id="btn-add-sp" class="skill-panel-btn sp-btn">+100 SP</button>
+                <button id="btn-reset-skills" class="skill-panel-btn reset-btn">RESET</button>
+                <button id="btn-back" class="skill-panel-btn back-btn">BACK</button>
             </div>
 
-            <div id="skill-tree-viewport"
-                style="flex-grow: 1; position: relative; overflow: hidden; background: #050508; cursor: grab;">
+            <!-- Tree Viewport -->
+            <div id="skill-tree-viewport" style="flex-grow:1;position:relative;overflow:hidden;cursor:grab;">
                 <div id="skill-tree-content"
-                    style="position: absolute; top: 0; left: 0; transform-origin: 0 0; width: 0; height: 0; transition: transform 0.05s linear;">
+                    style="position:absolute;top:0;left:0;transform-origin:0 0;width:0;height:0;transition:transform 0.05s linear;">
                     <svg id="skill-tree-svg"
-                        style="position: absolute; top: 0; left: 0; pointer-events: none; width: 3000px; height: 3000px;"></svg>
+                        style="position:absolute;top:0;left:0;pointer-events:none;width:3000px;height:3000px;"></svg>
 
                     <!-- Center Core -->
                     <div class="skill-node" id="node-AttackSpeed1" data-id="AttackSpeed1" data-cost="1" data-req=""
-                        data-x="1500" data-y="1500" data-icon="⚡"
-                        data-desc="FAST FIRE I&#10;Reduces weapon cooldown."></div>
+                        data-x="1500" data-y="1500" data-icon="&#9889;" data-name="FAST FIRE I"
+                        data-desc="발사 쿨다운을 크게 줄입니다."></div>
 
-                    <!-- Right Branch (Speed/Multi) -->
+                    <!-- Right Branch -->
                     <div class="skill-node" id="node-AttackSpeed2" data-id="AttackSpeed2" data-cost="2"
-                        data-req="AttackSpeed1" data-x="1650" data-y="1400" data-icon="⚡⚡"
-                        data-desc="FAST FIRE II&#10;Further reduces cooldown."></div>
+                        data-req="AttackSpeed1" data-x="1650" data-y="1400" data-icon="&#9889;&#9889;"
+                        data-name="FAST FIRE II" data-desc="발사 쿨다운을 더욱 단축합니다."></div>
 
                     <div class="skill-node" id="node-MultiShot1" data-id="MultiShot1" data-cost="2"
-                        data-req="AttackSpeed1" data-x="1650" data-y="1600" data-icon="♊"
-                        data-desc="TWIN SHOT&#10;Fires 2 bullets simultaneously."></div>
+                        data-req="AttackSpeed1" data-x="1650" data-y="1600" data-icon="&#9802;" data-name="TWIN SHOT"
+                        data-desc="총알 2발을 동시에 발사합니다."></div>
 
-                    <!-- Left Branch (Walls) -->
+                    <!-- Left Branch -->
                     <div class="skill-node" id="node-PlaceWall" data-id="PlaceWall" data-cost="2" data-req=""
-                        data-x="1350" data-y="1500" data-icon="🧱"
-                        data-desc="PLACE WALL&#10;Press '5' to place a wall."></div>
+                        data-x="1350" data-y="1500" data-icon="&#129521;" data-name="PLACE WALL"
+                        data-desc="'5'키로 벽을 설치합니다."></div>
 
                     <div class="skill-node" id="node-BounceWall" data-id="BounceWall" data-cost="3" data-req="PlaceWall"
-                        data-x="1200" data-y="1500" data-icon="🔲"
-                        data-desc="BOUNCING WALL&#10;Bullets bounce inside a defensive area."></div>
+                        data-x="1200" data-y="1500" data-icon="&#128702;" data-name="BOUNCING WALL"
+                        data-desc="방어 구역 안에서 총알이 튕깁니다."></div>
 
                     <!-- Specialized Walls -->
                     <div class="skill-node" id="node-AmpWall" data-id="AmpWall" data-cost="3" data-req="BounceWall"
-                        data-x="1050" data-y="1400" data-icon="⚡"
-                        data-desc="AMPLIFIER WALL&#10;Boosts bullet speed and damage on pass. (Key: 5)"></div>
+                        data-x="1050" data-y="1400" data-icon="&#9889;" data-name="AMPLIFIER WALL"
+                        data-desc="통과 시 총알 속도와 데미지를 강화합니다. (키: 5)"></div>
 
                     <div class="skill-node" id="node-RefractWall" data-id="RefractWall" data-cost="4"
-                        data-req="BounceWall" data-x="1050" data-y="1500" data-icon="♊"
-                        data-desc="REFRACTION WALL&#10;Splits bullets into two on bounce. (Key: 6)"></div>
+                        data-req="BounceWall" data-x="1050" data-y="1500" data-icon="&#9802;"
+                        data-name="REFRACTION WALL" data-desc="튕길 때 총알이 2발로 분열됩니다. (키: 6)"></div>
 
                     <div class="skill-node" id="node-SludgeWall" data-id="SludgeWall" data-cost="3"
-                        data-req="BounceWall" data-x="1050" data-y="1600" data-icon="💧"
-                        data-desc="SLUDGE WALL&#10;Slows down enemies passing through. (Key: 7)"></div>
+                        data-req="BounceWall" data-x="1050" data-y="1600" data-icon="&#128167;" data-name="SLUDGE WALL"
+                        data-desc="통과하는 적의 이동 속도를 감소시킵니다. (키: 7)"></div>
 
-                    <!-- Ultimate Skill -->
+                    <!-- Ultimate -->
                     <div class="skill-node" id="node-Ultimate1" data-id="Ultimate1" data-cost="5"
-                        data-req="AttackSpeed2" data-x="1800" data-y="1400" data-icon="🌟"
-                        data-desc="ULTIMATE: NOVA&#10;Hover over tower to charge. Click to blast!">
-                    </div>
+                        data-req="AttackSpeed2" data-x="1800" data-y="1400" data-icon="&#127775;"
+                        data-name="ULTIMATE: NOVA" data-desc="타워 위에서 충전 후 클릭하면 폭발!"></div>
                 </div>
             </div>
 
-            <div id="skill-tooltip" class="hidden"
-                style="position: fixed; pointer-events: none; background: rgba(0,0,0,0.9); border: 2px solid #0ff; padding: 15px; border-radius: 8px; z-index: 1000; width: 220px; box-shadow: 0 0 20px rgba(0,255,255,0.3); font-family: 'Orbitron', sans-serif;">
-                <div id="tooltip-title" style="color: #0ff; font-weight: bold; font-size: 1.1rem; margin-bottom: 5px;">
-                    SKILL NAME</div>
-                <div id="tooltip-desc" style="font-size: 0.85rem; line-height: 1.4; color: #ccc; margin-bottom: 10px;">
-                    Description goes here...</div>
-                <div
-                    style="display: flex; justify-content: space-between; align-items: center; border-top: 1px solid #333; padding-top: 8px; font-size: 0.8rem;">
-                    <div id="tooltip-cost" style="color: #ff00ff;">Cost: 1 SP</div>
-                    <div id="tooltip-status" style="color: #666;">Locked</div>
+            <!-- RPG Tooltip -->
+            <div id="skill-tooltip" class="hidden">
+                <div id="sk-tip-header">
+                    <span id="sk-tip-icon">&#9889;</span>
+                    <span id="sk-tip-name">SKILL NAME</span>
+                </div>
+                <div id="sk-tip-desc">설명이 여기에 표시됩니다.</div>
+                <div id="sk-tip-level">Lv. 0 / 1</div>
+                <div id="sk-tip-cost-row">
+                    <span class="sk-tip-cost-icon">SP</span>
+                    <div id="sk-tip-cost-bar-wrap">
+                        <div id="sk-tip-cost-bar"></div>
+                        <span id="sk-tip-cost-label">0 / 0</span>
+                    </div>
                 </div>
             </div>
         </div>
@@ -117,9 +139,76 @@
         <div id="ingame-hud" class="hidden">
             <div id="score-text">SCORE: 0</div>
             <div id="wave-text">WAVE: 1</div>
+
+            <!-- 좌측 레벨/경험치 패널 -->
+            <div id="ingame-level-panel">
+                <div class="ingame-level-row">LV <span id="ingame-level">1</span></div>
+                <div class="ingame-xp-bar-wrap">
+                    <div id="ingame-xp-bar"></div>
+                </div>
+                <div class="ingame-xp-text"><span id="ingame-xp">0</span> / <span id="ingame-xp-req">50</span> XP</div>
+            </div>
+
+            <!-- Gauges Container -->
+            <div id="gauges-hud">
+                <div class="gauge-wrapper">
+                    <div class="gauge-label">WAVE PROGRESS (KILLS)</div>
+                    <div id="wave-gauge" class="gauge">
+                        <div class="segment"></div>
+                        <div class="segment"></div>
+                        <div class="segment"></div>
+                        <div class="segment"></div>
+                        <div class="segment"></div>
+                        <div class="segment"></div>
+                        <div class="segment"></div>
+                        <div class="segment"></div>
+                        <div class="segment"></div>
+                        <div class="segment"></div>
+                    </div>
+                </div>
+                <div class="gauge-wrapper">
+                    <div class="gauge-label">DEFEAT RISK (NODES)</div>
+                    <div id="danger-gauge" class="gauge">
+                        <div class="segment"></div>
+                        <div class="segment"></div>
+                        <div class="segment"></div>
+                        <div class="segment"></div>
+                        <div class="segment"></div>
+                        <div class="segment"></div>
+                        <div class="segment"></div>
+                        <div class="segment"></div>
+                        <div class="segment"></div>
+                        <div class="segment"></div>
+                    </div>
+                </div>
+            </div>
+
             <button id="btn-ingame-back" class="neon-button"
-                style="position: absolute; top: 20px; right: 20px; margin: 0; padding: 5px 15px; font-size: 0.8rem; border-color: #00ffff; color: #00ffff; box-shadow: 0 0 5px #00ffff; pointer-events: auto;">&lt;
+                style="position:absolute;top:20px;right:20px;margin:0;padding:5px 15px;font-size:0.8rem;border-color:#00ffff;color:#00ffff;box-shadow:0 0 5px #00ffff;pointer-events:auto;">&lt;
                 BACK TO MENU</button>
+
+            <!-- QA 디버그 영역 (Draggable) -->
+            <div id="qa-container" style="position:absolute;top:65%;right:20px;z-index:200;pointer-events:none;">
+                <button id="btn-qa-toggle"
+                    style="pointer-events:auto;background:rgba(0,0,0,0.85);border:2px solid #ff6600;color:#ff6600;font-family:'Orbitron',sans-serif;font-size:11px;font-weight:bold;padding:6px 14px;border-radius:3px;cursor:grab;letter-spacing:1px;position:relative;width:100px;float:right;">
+                    &#128295; QA
+                </button>
+                <div id="qa-panel" class="hidden"
+                    style="position:relative;top:5px;background:rgba(10,10,15,0.95);border:2px solid #ff6600;border-radius:4px;padding:12px;display:flex;flex-direction:column;gap:8px;min-width:175px;pointer-events:auto;box-shadow:0 0 20px rgba(255,100,0,0.3);clear:both;">
+                    <div
+                        style="font-family:'Orbitron',sans-serif;font-size:10px;color:#ff6600;letter-spacing:2px;border-bottom:1px solid rgba(255,100,0,0.4);padding-bottom:6px;">
+                        &#128295; QA / DEBUG</div>
+                    <button class="qa-btn" id="qa-wave-clear">&#127919; 웨이브 클리어</button>
+                    <button class="qa-btn" id="qa-kill-all">&#128128; 적 전부 제거</button>
+                    <button class="qa-btn" id="qa-add-xp">&#11088; XP +100</button>
+                    <button class="qa-btn" id="qa-add-score">&#128165; 점수 +1000</button>
+                    <button class="qa-btn" id="qa-spawn-enemy">&#128126; 적 즉시 스폰</button>
+                    <button class="qa-btn" id="qa-spawn-goblin"
+                        style="color:#ffd700; border-color:rgba(255,215,0,0.5);">&#128176; 황금 고블린 스폰</button>
+                    <button class="qa-btn" id="qa-reset-level"
+                        style="color:#ff3333; border-color:rgba(255,50,50,0.5);">&#11035; 레벨/XP 초기화</button>
+                </div>
+            </div>
         </div>
 
         <!-- Game Over Panel -->
@@ -127,7 +216,20 @@
             <h1 class="neon-title text-red">GAME OVER</h1>
             <h2 id="final-score">FINAL SCORE: 0</h2>
             <p id="xp-gained">Gained 0 XP</p>
-            <button id="btn-restart" class="neon-button">RETURN TO LOBBY</button>
+            <div class="panel-buttons">
+                <button id="btn-over-skill" class="neon-button">SKILL TREE</button>
+                <button id="btn-restart" class="neon-button">LOBBY</button>
+            </div>
+        </div>
+
+        <!-- Wave Clear Panel -->
+        <div id="wave-clear-panel" class="panel hidden">
+            <h1 id="wave-clear-title" class="neon-title text-cyan">WAVE CLEAR</h1>
+            <h2 style="color:#00ffff;text-shadow:0 0 10px #00ffff;">READY FOR THE NEXT STEP?</h2>
+            <div class="panel-buttons">
+                <button id="btn-clear-skill" class="neon-button">SKILL TREE</button>
+                <button id="btn-next-wave" class="neon-button">NEXT WAVE</button>
+            </div>
         </div>
     </div>
 

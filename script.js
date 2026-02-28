@@ -12,18 +12,48 @@ function saveProgress() {
 }
 
 function getRequiredXP(level) {
-    return level * level * 25 + 25;
+    // 레벨 1일 때 10부터 시작.
+    // 공식: (level - 1)² * 25 + 10
+    // 예: Lv1=10, Lv2=35, Lv3=110, Lv4=235...
+    return (level - 1) * (level - 1) * 25 + 10;
 }
 
 function addXP(amount) {
     playerXP += amount;
     let reqXP = getRequiredXP(playerLevel);
+    let leveledUp = false;
+
     while (playerXP >= reqXP) {
         playerXP -= reqXP;
         playerLevel++;
         reqXP = getRequiredXP(playerLevel);
+        leveledUp = true;
     }
+
     saveProgress();
+    updateIngameLevelUI(); // 인게임 레벨/XP 패널 실시간 갱신
+
+    // 레벨업 애니메이션 처리
+    if (leveledUp) {
+        const panel = document.getElementById('ingame-level-panel');
+        if (panel) {
+            panel.classList.remove('level-up-anim'); // 기존 애니메이션 리셋
+            void panel.offsetWidth; // 리플로우 강제 (애니메이션 재시작)
+            panel.classList.add('level-up-anim');
+        }
+    }
+}
+
+function updateIngameLevelUI() {
+    const req = getRequiredXP(playerLevel);
+    const el = document.getElementById('ingame-level');
+    const xpEl = document.getElementById('ingame-xp');
+    const xpReqEl = document.getElementById('ingame-xp-req');
+    const xpBar = document.getElementById('ingame-xp-bar');
+    if (el) el.textContent = playerLevel;
+    if (xpEl) xpEl.textContent = playerXP;
+    if (xpReqEl) xpReqEl.textContent = req;
+    if (xpBar) xpBar.style.width = Math.min(100, (playerXP / req) * 100) + '%';
 }
 
 function getAvailableSP() {
@@ -61,12 +91,22 @@ const gameOverPanel = document.getElementById('game-over-panel');
 const ingameHud = document.getElementById('ingame-hud');
 const scoreText = document.getElementById('score-text');
 const waveText = document.getElementById('wave-text');
+const finalScoreText = document.getElementById('final-score');
+const xpGainedText = document.getElementById('xp-gained');
+const waveClearPanel = document.getElementById('wave-clear-panel');
+const waveClearTitle = document.getElementById('wave-clear-title');
+
+const waveSegments = document.querySelectorAll('#wave-gauge .segment');
+const dangerSegments = document.querySelectorAll('#danger-gauge .segment');
 
 const btnStart = document.getElementById('btn-start');
 const btnSkillTree = document.getElementById('btn-skill-tree');
 const btnBack = document.getElementById('btn-back');
 const btnRestart = document.getElementById('btn-restart');
 const btnIngameBack = document.getElementById('btn-ingame-back');
+const btnNextWave = document.getElementById('btn-next-wave');
+const btnClearSkill = document.getElementById('btn-clear-skill');
+const btnOverSkill = document.getElementById('btn-over-skill');
 
 // --- Skill Tree Zoom/Pan State ---
 let skillTreeScale = 1;
@@ -81,14 +121,13 @@ const skillSvg = document.getElementById('skill-tree-svg');
 const skillTooltip = document.getElementById('skill-tooltip');
 const skillSpLabel = document.getElementById('skill-tree-sp');
 
-let mouseX = 0, mouseY = 0;
+let mouseX = 0, mouseY = 0, gameMouseX = 0, gameMouseY = 0, isHovering = false;
 
 // --- Resize ---
-canvas.width = window.innerWidth;
-canvas.height = window.innerHeight;
+canvas.width = 1100;
+canvas.height = 800;
 window.addEventListener('resize', () => {
-    canvas.width = window.innerWidth;
-    canvas.height = window.innerHeight;
+    // Keep internal logic centered if needed, but width/height are fixed
     if (gameState === 'playing') {
         tower.x = canvas.width / 2;
         tower.y = canvas.height / 2;
@@ -102,6 +141,10 @@ window.addEventListener('mousemove', e => {
     cursor.style.left = mouseX + 'px';
     cursor.style.top = mouseY + 'px';
 
+    const rect = canvas.getBoundingClientRect();
+    gameMouseX = (e.clientX - rect.left) * (canvas.width / rect.width);
+    gameMouseY = (e.clientY - rect.top) * (canvas.height / rect.height);
+
     if (isPanning) {
         skillTreeX = e.clientX - startPanX;
         skillTreeY = e.clientY - startPanY;
@@ -111,12 +154,43 @@ window.addEventListener('mousemove', e => {
 
 // --- UI Navigation ---
 function showLobby() {
+    gameState = 'lobby';
     startPanel.classList.remove('hidden');
     skillPanel.classList.add('hidden');
     gameOverPanel.classList.add('hidden');
     ingameHud.classList.add('hidden');
     hud.classList.remove('hidden');
     updateHUD();
+}
+
+function updateGaugesUI() {
+    waveSegments.forEach((seg, i) => {
+        if (i < killsInWave) seg.classList.add('active');
+        else seg.classList.remove('active');
+    });
+
+    dangerSegments.forEach((seg, i) => {
+        if (i < enemies.length) seg.classList.add('active');
+        else seg.classList.remove('active');
+    });
+}
+
+function showWaveClear() {
+    gameState = 'victory';
+    killsInWave = 10; // 게이지가 꽉 찬 상태를 유지하도록 강제 설정
+    updateGaugesUI(); // 즉시 UI 반영
+    waveClearTitle.textContent = `WAVE ${wave} CLEAR`;
+    waveClearPanel.classList.remove('hidden');
+}
+
+function nextWave() {
+    waveClearPanel.classList.add('hidden');
+    wave++;
+    waveText.textContent = `WAVE: ${wave}`;
+    bullets = [];
+    enemies = [];
+    killsInWave = 0; // 다음 웨이브 시작 시 게이지 초기화
+    gameState = 'playing';
 }
 
 function showSkillTree() {
@@ -133,11 +207,118 @@ btnStart.addEventListener('click', startGame);
 btnSkillTree.addEventListener('click', showSkillTree);
 btnBack.addEventListener('click', showLobby);
 btnRestart.addEventListener('click', showLobby);
+btnNextWave.addEventListener('click', nextWave);
+btnClearSkill.addEventListener('click', () => { waveClearPanel.classList.add('hidden'); showSkillTree(); });
+btnOverSkill.addEventListener('click', () => { gameOverPanel.classList.add('hidden'); showSkillTree(); });
 btnIngameBack.addEventListener('click', () => {
-    if (confirm("Return to menu? progress not saved.")) {
-        gameState = 'lobby';
-        showLobby();
+    gameState = 'lobby';
+    showLobby();
+});
+
+// --- QA Debug ---
+const qaBtn = document.getElementById('btn-qa-toggle');
+const qaContainer = document.getElementById('qa-container');
+const qaPanel = document.getElementById('qa-panel');
+
+let isDraggingQA = false;
+let qaStartX, qaStartY, qaInitialLeft, qaInitialTop;
+
+qaBtn.addEventListener('mousedown', (e) => {
+    isDraggingQA = false;
+    qaStartX = e.clientX;
+    qaStartY = e.clientY;
+    const rect = qaContainer.getBoundingClientRect();
+    qaInitialLeft = rect.left;
+    qaInitialTop = rect.top;
+
+    const onMouseMove = (moveEvent) => {
+        const dx = moveEvent.clientX - qaStartX;
+        const dy = moveEvent.clientY - qaStartY;
+        if (Math.abs(dx) > 3 || Math.abs(dy) > 3) {
+            isDraggingQA = true;
+            qaContainer.style.left = (qaInitialLeft + dx) + 'px';
+            qaContainer.style.top = (qaInitialTop + dy) + 'px';
+            qaContainer.style.right = 'auto';
+            qaContainer.style.bottom = 'auto';
+        }
+    };
+
+    const onMouseUp = () => {
+        window.removeEventListener('mousemove', onMouseMove);
+        window.removeEventListener('mouseup', onMouseUp);
+        if (!isDraggingQA) {
+            qaPanel.classList.toggle('hidden');
+        }
+    };
+
+    window.addEventListener('mousemove', onMouseMove);
+    window.addEventListener('mouseup', onMouseUp);
+});
+
+document.getElementById('qa-wave-clear').addEventListener('click', () => {
+    if (gameState === 'playing') {
+        killsInWave = 10;
+        showWaveClear();
     }
+});
+
+document.getElementById('qa-kill-all').addEventListener('click', () => {
+    if (gameState === 'playing') {
+        enemies.forEach(e => { e.dead = true; });
+        enemies = [];
+    }
+});
+
+document.getElementById('qa-add-xp').addEventListener('click', () => {
+    addXP(100);
+    updateHUD();
+});
+
+document.getElementById('qa-add-score').addEventListener('click', () => {
+    if (gameState === 'playing') {
+        score += 1000;
+        scoreText.textContent = `Score: ${score}`;
+    }
+});
+
+document.getElementById('qa-spawn-enemy').addEventListener('click', () => {
+    if (gameState === 'playing') {
+        nextSpawnTime = 0; // 즉시 스폰 트리거
+    }
+});
+
+document.getElementById('qa-spawn-goblin').addEventListener('click', () => {
+    if (gameState === 'playing') {
+        let side = Math.floor(Math.random() * 4);
+        let x, y;
+        let offset = 30; // Closer spawn to bring them in sight faster
+        if (side === 0) { x = Math.random() * canvas.width; y = -offset; } // Top
+        else if (side === 1) { x = canvas.width + offset; y = Math.random() * canvas.height; } // Right
+        else if (side === 2) { x = Math.random() * canvas.width; y = canvas.height + offset; } // Bottom
+        else { x = -offset; y = Math.random() * canvas.height; } // Left
+
+        let speed = 125; // 빠름 (기존 절반)
+        let angleToCenter = Math.atan2(tower.y - y, tower.x - x);
+
+        enemies.push({
+            x: x,
+            y: y,
+            vx: Math.cos(angleToCenter) * speed,
+            vy: Math.sin(angleToCenter) * speed,
+            hp: 6,
+            radius: 10, // 아주 작음 (기존 절반)
+            type: 'golden_goblin'
+        });
+    }
+});
+
+document.getElementById('qa-reset-level').addEventListener('click', () => {
+    playerLevel = 1;
+    playerXP = 0;
+
+    // UI 업데이트
+    updateHUD();
+    updateIngameLevelUI();
 });
 
 document.getElementById('btn-reset-skills').addEventListener('click', () => {
@@ -150,7 +331,16 @@ document.getElementById('btn-reset-skills').addEventListener('click', () => {
     }
 });
 
-// --- Skill Tree UI ---
+document.getElementById('btn-add-sp').addEventListener('click', () => {
+    // 레벨을 올려 SP를 100 추가 (치트 기능)
+    playerLevel += 100;
+    saveProgress();
+    refreshSkillNodes();
+    updateHUD();
+    const spLabel = document.getElementById('skill-tree-sp');
+    if (spLabel) spLabel.textContent = `SP: ${getAvailableSP()}`;
+});
+
 document.querySelectorAll('.skill-node').forEach(node => {
     node.addEventListener('click', () => {
         const id = node.getAttribute('data-id');
@@ -164,6 +354,50 @@ document.querySelectorAll('.skill-node').forEach(node => {
             refreshSkillNodes();
             updateHUD();
         }
+    });
+
+    // RPG 툴팁 hover
+    node.addEventListener('mouseenter', () => {
+        const name = node.getAttribute('data-name') || node.getAttribute('data-id');
+        const desc = node.getAttribute('data-desc') || '';
+        const icon = node.getAttribute('data-icon') || '?';
+        const cost = parseInt(node.getAttribute('data-cost')) || 1;
+        const id = node.getAttribute('data-id');
+        const unlocked = hasSkill(id);
+        const sp = getAvailableSP();
+
+        document.getElementById('sk-tip-icon').textContent = icon;
+        document.getElementById('sk-tip-name').textContent = name;
+        document.getElementById('sk-tip-desc').textContent = desc;
+        document.getElementById('sk-tip-level').textContent = unlocked ? 'Lv. 1 / 1 ✔' : `Lv. 0 / 1`;
+
+        const canAfford = sp >= cost;
+        const costBar = document.getElementById('sk-tip-cost-bar');
+        const costLabel = document.getElementById('sk-tip-cost-label');
+        const costIcon = document.querySelector('.sk-tip-cost-icon');
+        // 바 비율: 현재SP/요구SP (최대 100%)
+        const ratio = Math.min(1, sp / cost) * 100;
+        costBar.style.width = ratio + '%';
+        costBar.style.background = canAfford ? '#33cc33' : '#cc3333';
+        costLabel.textContent = `${sp} / ${cost}`;
+        if (costIcon) costIcon.style.color = canAfford ? '#44ee44' : '#ff4455';
+
+        skillTooltip.classList.remove('hidden');
+    });
+
+    node.addEventListener('mouseleave', () => {
+        skillTooltip.classList.add('hidden');
+    });
+
+    node.addEventListener('mousemove', e => {
+        const tt = skillTooltip;
+        let x = e.clientX + 14;
+        let y = e.clientY - 10;
+        // 화면 밖으로 나가지 않도록 조정
+        if (x + 240 > window.innerWidth) x = e.clientX - 245;
+        if (y + tt.offsetHeight > window.innerHeight) y = window.innerHeight - tt.offsetHeight - 10;
+        tt.style.left = x + 'px';
+        tt.style.top = y + 'px';
     });
 });
 
@@ -190,7 +424,20 @@ function updateHUD() {
     hudLevel.textContent = `LEVEL ${playerLevel.toString().padStart(2, '0')}`;
     hudXp.textContent = `XP: ${playerXP} / ${getRequiredXP(playerLevel)}`;
     hudSp.textContent = `SP: ${getAvailableSP()}`;
-    if (skillSpLabel) skillSpLabel.textContent = `SP: ${getAvailableSP()}`;
+    // 스킬 트리 스탯 패널 갱신
+    const sp = getAvailableSP();
+    const statValSp = document.getElementById('stat-val-sp');
+    if (statValSp) statValSp.textContent = sp;
+    // HP 바 (플레이어 레벨 기반)
+    const statValHp = document.getElementById('stat-val-hp');
+    const statBarHp = document.getElementById('stat-bar-hp');
+    if (statValHp) statValHp.textContent = playerLevel;
+    if (statBarHp) statBarHp.style.width = Math.min(100, (playerLevel / 100) * 100) + '%';
+    // SP 바 (사용한 SP 기반)
+    const statValMp = document.getElementById('stat-val-mp');
+    const statBarMp = document.getElementById('stat-bar-mp');
+    if (statValMp) statValMp.textContent = spentSP;
+    if (statBarMp) statBarMp.style.width = Math.min(100, (spentSP / Math.max(1, spentSP + sp)) * 100) + '%';
 }
 
 function updateSkillTreeTransform() {
@@ -222,14 +469,15 @@ let score = 0;
 let wave = 1;
 let lastTime = 0;
 let nextSpawnTime = 0;
+let killsInWave = 0;
 let spawnInterval = 5000;
 let tower = { x: 0, y: 0, radius: 20, fireTimer: 0, maxFireTimer: 5000, pulse: 1.0 };
 let ultimateCharge = 0;
 let ultimateReady = false;
 let bullets = [];
-let enemies = [];
 let particles = [];
 let customWalls = [];
+let portals = [];
 let isAttackMode = false;
 
 window.addEventListener('keydown', e => {
@@ -237,7 +485,7 @@ window.addEventListener('keydown', e => {
         const placeWall = (type, color) => {
             if (!hasSkill(type)) return;
             if (customWalls.length >= 5) customWalls.shift();
-            customWalls.push({ x: mouseX - 50, y: mouseY - 10, width: 100, height: 20, type: type, color: color });
+            customWalls.push({ x: gameMouseX - 50, y: gameMouseY - 10, width: 100, height: 20, type: type, color: color });
         };
         if (e.key === '5') placeWall('AmpWall', '#00ffff');
         else if (e.key === '6') placeWall('RefractWall', '#ff00ff');
@@ -258,38 +506,44 @@ window.addEventListener('mousedown', e => {
 
 function startGame() {
     startPanel.classList.add('hidden'); hud.classList.add('hidden');
-    gameOverPanel.classList.add('hidden'); ingameHud.classList.remove('hidden');
-    score = 0; wave = 1; bullets = []; enemies = []; particles = []; customWalls = [];
+    gameOverPanel.classList.add('hidden');
+    waveClearPanel.classList.add('hidden');
+    ingameHud.classList.remove('hidden');
+    score = 0; wave = 1; killsInWave = 0; bullets = []; enemies = []; particles = []; customWalls = []; portals = [];
     ultimateCharge = 0; ultimateReady = false;
     tower.pulse = 1.0; isAttackMode = false;
 
     scoreText.textContent = `Score: ${score}`;
     waveText.textContent = `Wave: ${wave}`;
+    updateIngameLevelUI(); // 시작 시 레벨/XP 패널 초기화
 
     tower.x = canvas.width / 2; tower.y = canvas.height / 2;
     tower.maxFireTimer = getFireRate();
     tower.fireTimer = 0; // Fire immediately on start
     nextSpawnTime = performance.now(); // Ensure enemies spawn immediately or within interval
     gameState = 'playing'; lastTime = performance.now();
+    render(); // Clear any previous frame residue
 }
 
 function gameOver(reason) {
-    gameState = 'lobby';
-    showLobby();
-    alert(reason || `GAME OVER! Score: ${score}`);
+    gameState = 'gameOver';
+    finalScoreText.textContent = `FINAL SCORE: ${score}`;
+    xpGainedText.textContent = `Gained ${score} XP`; // Assuming 1 XP per score as per addXP(1)
+    gameOverPanel.classList.remove('hidden');
+    ingameHud.classList.add('hidden');
 }
 
 function gameLoop(timestamp) {
     if (gameState !== 'playing') {
         render();
-        if (gameState === 'lobby') requestAnimationFrame(gameLoop);
+        requestAnimationFrame(gameLoop);
         return;
     }
     let dt = (timestamp - lastTime) / 1000;
     lastTime = timestamp;
 
-    let distToMouse = Math.hypot(tower.x - mouseX, tower.y - mouseY);
-    let isHovering = distToMouse < 60;
+    let distToMouse = Math.hypot(tower.x - gameMouseX, tower.y - gameMouseY);
+    isHovering = distToMouse < 60;
 
     if (isHovering && hasSkill('Ultimate1')) {
         if (!ultimateReady) {
@@ -298,16 +552,20 @@ function gameLoop(timestamp) {
         }
     } else { ultimateCharge = 0; ultimateReady = false; }
 
-    tower.fireTimer -= dt * 1000;
-    if ((isHovering || isAttackMode) && tower.fireTimer <= 0) {
-        let count = getBulletCount();
-        for (let i = 0; i < count; i++) {
-            let angle = Math.random() * Math.PI * 2;
-            bullets.push({ x: tower.x, y: tower.y, vx: Math.cos(angle) * 600, vy: Math.sin(angle) * 600, radius: 12 });
+    if (isHovering || isAttackMode) {
+        tower.fireTimer -= dt * 1000;
+        if (tower.fireTimer <= 0) {
+            let count = getBulletCount();
+            for (let i = 0; i < count; i++) {
+                let angle = Math.random() * Math.PI * 2;
+                bullets.push({ x: tower.x, y: tower.y, vx: Math.cos(angle) * 600, vy: Math.sin(angle) * 600, radius: 12 });
+            }
+            tower.maxFireTimer = getFireRate();
+            tower.fireTimer = tower.maxFireTimer;
+            tower.pulse = 1.4; // Expansion effect
         }
-        tower.maxFireTimer = getFireRate();
-        tower.fireTimer = tower.maxFireTimer;
-        tower.pulse = 1.4; // Expansion effect
+    } else {
+        tower.fireTimer = tower.maxFireTimer; // Reset timer when NOT hovering/attacking
     }
 
     // Smoothly return pulse to 1.0
@@ -342,16 +600,27 @@ function gameLoop(timestamp) {
         let speed = 100 + Math.random() * 50;
         let angleToCenter = Math.atan2(tower.y - y, tower.x - x);
 
+        // Add Portal Effect
+        portals.push({
+            x: x,
+            y: y,
+            life: 1.0,
+            radius: 40,
+            maxRadius: 60,
+            color: wave >= 3 ? '#ff00ff' : '#00ffff',
+            persistent: wave >= 3 // Wave 3 portals stay longer
+        });
+
         enemies.push({
             x: x,
             y: y,
             vx: Math.cos(angleToCenter) * speed,
             vy: Math.sin(angleToCenter) * speed,
             hp: 1,
-            radius: 60
+            radius: 35 // 몬스터 크기를 다시 35로 복구 (사용자 요청)
         });
         console.log(`Enemy spawned at: ${Math.round(x)}, ${Math.round(y)}`);
-        nextSpawnTime = timestamp + 500; // Fixed spawn interval of 500ms as requested
+        nextSpawnTime = timestamp + 5000;
 
         // Game Over Condition: 10 or more enemies
         if (enemies.length >= 10) {
@@ -361,6 +630,28 @@ function gameLoop(timestamp) {
     }
 
     enemies.forEach((e, i) => {
+        if (e.type === 'golden_goblin') {
+            // 예측 불가능하게 이리저리 튐 (빈도와 속도 절반으로)
+            if (Math.random() < 0.01) {
+                let angle = Math.random() * Math.PI * 2;
+                let speed = 100 + Math.random() * 75;
+                e.vx = Math.cos(angle) * speed;
+                e.vy = Math.sin(angle) * speed;
+            }
+            // 이동 궤적을 따라 반짝이는 파티클 생성
+            if (Math.random() < 0.4) {
+                particles.push({
+                    x: e.x + (Math.random() - 0.5) * 15,
+                    y: e.y + (Math.random() - 0.5) * 15,
+                    vx: e.vx * 0.05,
+                    vy: e.vy * 0.05,
+                    life: 0.3 + Math.random() * 0.4,
+                    size: 1 + Math.random() * 2,
+                    color: '#ffffaa',
+                    type: 'sparkle'
+                });
+            }
+        }
         // Random wandering/floating movement
         e.x += e.vx * dt; e.y += e.vy * dt;
 
@@ -374,7 +665,61 @@ function gameLoop(timestamp) {
             if (b.active !== false && Math.hypot(e.x - b.x, e.y - b.y) < e.radius + b.radius) {
                 e.hp--;
                 b.active = false; // Mark for removal
-                if (e.hp <= 0) { e.dead = true; score++; addXP(1); }
+                if (e.hp <= 0) {
+                    e.dead = true;
+                    if (e.type === 'golden_goblin') {
+                        score += 500;
+                        addXP(50); // 엄청난 XP 보상
+                        for (let k = 0; k < 50; k++) {
+                            let angle = Math.random() * Math.PI * 2;
+                            let speed = 200 + Math.random() * 400; // 넓게 퍼짐
+                            particles.push({
+                                x: e.x, y: e.y,
+                                vx: Math.cos(angle) * speed,
+                                vy: Math.sin(angle) * speed,
+                                life: 1.5,
+                                size: 3 + Math.random() * 5,
+                                angle: angle,
+                                rotSpeed: (Math.random() - 0.5) * 15,
+                                color: '#ffd700'
+                            });
+                        }
+                    } else {
+                        score++;
+                        killsInWave++;
+                        addXP(1);
+
+                        // Wave Clear Condition
+                        if (killsInWave >= 10) {
+                            showWaveClear();
+                        }
+
+                        // Improved explosive death shards
+                        for (let k = 0; k < 30; k++) {
+                            let angle = Math.random() * Math.PI * 2;
+                            let speed = 100 + Math.random() * 250;
+                            particles.push({
+                                x: e.x, y: e.y,
+                                vx: Math.cos(angle) * speed,
+                                vy: Math.sin(angle) * speed,
+                                life: 1.0,
+                                size: 2 + Math.random() * 4,
+                                angle: angle,
+                                rotSpeed: (Math.random() - 0.5) * 10
+                            });
+                        }
+                    }
+
+                    // Add an explosive flash particle (공통)
+                    particles.push({
+                        x: e.x, y: e.y,
+                        vx: 0, vy: 0,
+                        life: 0.5,
+                        size: e.radius * 2,
+                        type: 'flash',
+                        color: e.type === 'golden_goblin' ? '#ffd700' : '#ffffff'
+                    });
+                }
             }
         });
     });
@@ -382,7 +727,32 @@ function gameLoop(timestamp) {
     // Final cleanup of dead objects
     bullets = bullets.filter(b => b.active !== false);
     enemies = enemies.filter(e => !e.dead);
+    // Update particles
+    particles.forEach(p => {
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+        // Apply friction
+        p.vx *= 0.98;
+        p.vy *= 0.98;
+        p.life -= dt * (p.type === 'flash' ? 3.0 : 1.2);
+        if (p.angle !== undefined) p.angle += p.rotSpeed * dt;
+    });
+    particles = particles.filter(p => p.life > 0);
 
+    // Update Portals
+    portals.forEach(p => {
+        if (p.persistent) {
+            p.life -= dt * 0.2; // Slow decay for persistent portals
+        } else {
+            p.life -= dt * 1.5; // Fast decay for normal spawns
+        }
+        p.radius = p.maxRadius * (1 - p.life * 0.5);
+    });
+    portals = portals.filter(p => p.life > 0);
+
+    if (gameState === 'playing') {
+        updateGaugesUI();
+    }
     render();
     requestAnimationFrame(gameLoop);
 }
@@ -401,31 +771,85 @@ function render() {
     ctx.beginPath(); ctx.arc(tower.x, tower.y, tower.radius * tower.pulse, 0, Math.PI * 2); ctx.stroke();
 
     // Charging Animation
-    let chargeRatio = 1 - Math.max(0, tower.fireTimer / tower.maxFireTimer);
-    ctx.fillStyle = 'rgba(0, 255, 255, 0.4)';
-    ctx.beginPath(); ctx.arc(tower.x, tower.y, tower.radius * chargeRatio, 0, Math.PI * 2); ctx.fill();
+    if (isHovering || isAttackMode) {
+        let chargeRatio = 1 - Math.max(0, tower.fireTimer / tower.maxFireTimer);
+        ctx.fillStyle = '#0ff';
+        ctx.beginPath(); ctx.arc(tower.x, tower.y, tower.radius * chargeRatio * tower.pulse, 0, Math.PI * 2); ctx.fill();
+    }
 
-    // Core of the tower
-    ctx.fillStyle = '#0ff';
-    ctx.beginPath(); ctx.arc(tower.x, tower.y, 5, 0, Math.PI * 2); ctx.fill();
 
-    // Walls
-    customWalls.forEach(w => { ctx.fillStyle = w.color; ctx.fillRect(w.x, w.y, w.width, w.height); });
+
+    // Portals
+    portals.forEach(p => {
+        ctx.save();
+        ctx.strokeStyle = p.color;
+        ctx.lineWidth = 4;
+        ctx.globalAlpha = p.life;
+
+        // Outer ring
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2);
+        ctx.stroke();
+
+        // Inner vortex effect
+        ctx.lineWidth = 2;
+        ctx.setLineDash([10, 5]);
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.radius * 0.6, performance.now() / 200, performance.now() / 200 + Math.PI * 1.5);
+        ctx.stroke();
+
+        ctx.restore();
+    });
 
     // Bullets & Enemies
     ctx.fillStyle = '#0ff'; bullets.forEach(b => { ctx.beginPath(); ctx.arc(b.x, b.y, b.radius, 0, Math.PI * 2); ctx.fill(); });
 
-    // Glowing Hollow Enemies
+    // Glowing Hollow Enemies (Fixed: No shadowBlur to avoid invisibility)
     enemies.forEach(e => {
         ctx.save();
-        ctx.shadowBlur = 10;
-        ctx.shadowColor = '#f00';
-        ctx.strokeStyle = '#f00';
+        if (e.type === 'golden_goblin') {
+            ctx.strokeStyle = '#ffd700'; // Gold
+            ctx.fillStyle = 'rgba(255, 215, 0, 0.4)';
+            ctx.shadowBlur = 15;
+            ctx.shadowColor = '#ffd700';
+        } else {
+            ctx.strokeStyle = '#ff003c';
+            ctx.fillStyle = 'rgba(255, 0, 60, 0.2)';
+        }
+
         ctx.lineWidth = 3;
         ctx.beginPath();
         ctx.arc(e.x, e.y, e.radius, 0, Math.PI * 2);
         ctx.stroke();
+        ctx.fill();
         ctx.restore();
+    });
+
+    // Particles
+    particles.forEach(p => {
+        if (p.type === 'flash') {
+            ctx.fillStyle = p.color || `rgba(255, 255, 255, ${p.life * 0.5})`;
+            ctx.beginPath(); ctx.arc(p.x, p.y, p.size * (1 - p.life), 0, Math.PI * 2); ctx.fill();
+        } else if (p.type === 'sparkle') { // 황금 고블린 빛나는 이펙트
+            let twinkle = Math.abs(Math.sin(performance.now() / 150));
+            ctx.fillStyle = `rgba(255, 255, 100, ${p.life * twinkle})`;
+            ctx.beginPath(); ctx.arc(p.x, p.y, p.size * (1 + twinkle), 0, Math.PI * 2); ctx.fill();
+        } else {
+            ctx.save();
+            ctx.translate(p.x, p.y);
+            ctx.rotate(p.angle);
+
+            if (p.color) {
+                ctx.globalAlpha = Math.min(1, Math.max(0, p.life));
+                ctx.fillStyle = p.color;
+            } else {
+                ctx.fillStyle = `rgba(255, 0, 0, ${p.life})`;
+            }
+
+            // Draw shrapnel as small rectangles/lines
+            ctx.fillRect(-p.size, -1, p.size * 2, 2);
+            ctx.restore();
+        }
     });
 }
 
