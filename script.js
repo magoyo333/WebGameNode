@@ -75,6 +75,168 @@ function getBulletCount() {
     return hasSkill('MultiShot1') ? 2 : 1;
 }
 
+// --- Weapon System ---
+const WEAPONS = {
+    'chargingBow': {
+        name: 'Charging Bow',
+        onMouseDown: function (e) {
+            isCharging = true;
+            chargeStartTime = performance.now();
+            this.hasExploded = false; // Add state flag to track explosion
+            this.recoilOffsetX = 0;   // Recoil state
+            this.recoilOffsetY = 0;
+        },
+        onMouseUp: function (e, angleToMouse, count, chargeDuration) {
+            isCharging = false;
+            let fireAngle = angleToMouse + Math.PI;
+
+            if (chargeDuration >= 3000) {
+                // Full charge (3 seconds)
+                for (let i = 0; i < count; i++) {
+                    let spread = (i - (count - 1) / 2) * 0.15;
+                    let finalAngle = fireAngle + spread;
+                    bullets.push({
+                        x: tower.x, y: tower.y,
+                        vx: Math.cos(finalAngle) * 100,
+                        vy: Math.sin(finalAngle) * 100,
+                        radius: 8, damage: 5, color: '#00ffee'
+                    });
+
+                    // Laser Trail Effect (Visuals)
+                    for (let d = 0; d < 50; d++) {
+                        particles.push({
+                            x: tower.x + Math.cos(finalAngle) * d * 20,
+                            y: tower.y + Math.sin(finalAngle) * d * 20,
+                            vx: 0, vy: 0,
+                            life: 0.5, size: 4, color: '#00ffee', type: 'flash'
+                        });
+                    }
+                }
+                tower.pulse = 2.0;
+
+                // Knockback Recoil effect (Push tower in opposite direction of fire)
+                this.recoilOffsetX = Math.cos(angleToMouse) * 20;
+                this.recoilOffsetY = Math.sin(angleToMouse) * 20;
+
+            } else {
+                // Fails to fire if not fully charged for 3 seconds
+                tower.pulse = 1.2;
+            }
+        },
+        onUpdate: function (dt) {
+            // Recoil recovery
+            if (this.recoilOffsetX !== undefined) {
+                this.recoilOffsetX -= this.recoilOffsetX * 10 * dt;
+                this.recoilOffsetY -= this.recoilOffsetY * 10 * dt;
+            }
+
+            if (isCharging) {
+                let duration = performance.now() - chargeStartTime;
+                currentChargeRatio = Math.min(1, duration / 3000);
+
+                // 1. Particle Explosion at exactly 3 seconds (Reduced)
+                if (currentChargeRatio >= 1 && !this.hasExploded) {
+                    this.hasExploded = true;
+                    tower.pulse = 2.0; // Reduced burst size
+                    for (let i = 0; i < 15; i++) { // Halved particles
+                        let a = Math.random() * Math.PI * 2;
+                        particles.push({
+                            x: tower.x, y: tower.y,
+                            vx: Math.cos(a) * 150, vy: Math.sin(a) * 150, // Slower
+                            life: 0.8, size: 3, color: '#ffee00', type: 'flash' // Yellowish flash
+                        });
+                    }
+                }
+            } else {
+                currentChargeRatio = 0;
+                this.hasExploded = false;
+            }
+        },
+        onRender: function (ctx, angleToMouse) {
+            let shakeX = 0, shakeY = 0;
+
+            // 2. Tower Shaking when Fully Charged
+            if (isCharging && currentChargeRatio >= 1) {
+                shakeX = (Math.random() - 0.5) * 2; // Further reduced shake
+                shakeY = (Math.random() - 0.5) * 2;
+            }
+
+            // Apply recoil offset
+            let rx = (this.recoilOffsetX || 0) + shakeX;
+            let ry = (this.recoilOffsetY || 0) + shakeY;
+
+            if (isCharging) {
+                // Keep internal charging ball cyan (#0ff) as before
+                ctx.fillStyle = '#0ff';
+                ctx.beginPath();
+                ctx.arc(tower.x + rx, tower.y + ry, tower.radius * currentChargeRatio * tower.pulse, 0, Math.PI * 2);
+                ctx.fill();
+
+                // Draw physical Charge Bar below tower
+                ctx.fillStyle = 'rgba(0,0,0,0.5)';
+                ctx.fillRect(tower.x - 30 + rx, tower.y + 40 + ry, 60, 8);
+                ctx.fillStyle = currentChargeRatio >= 1 ? '#ffcc00' : '#00aa00'; // Make bar yellow when full
+                ctx.fillRect(tower.x - 30 + rx, tower.y + 40 + ry, 60 * currentChargeRatio, 8);
+
+                // Draw Predicted Trajectory Line
+                let fireAngle = angleToMouse + Math.PI;
+                ctx.save();
+
+                // Completely revert to original dashed line behavior
+                ctx.strokeStyle = 'rgba(0, 255, 255, 0.5)';
+                ctx.lineWidth = 2;
+                ctx.setLineDash([10, 10]);
+                let dashOffset = -(performance.now() / 20) % 20;
+                ctx.lineDashOffset = dashOffset;
+
+                // Simple glow on full charge
+                if (currentChargeRatio >= 1) {
+                    ctx.shadowBlur = 5;
+                    ctx.shadowColor = '#00ffff';
+                }
+
+                ctx.beginPath();
+                // Draw line starting from the true center (or recoil center) to keep aim completely stable
+                let trX = (this.recoilOffsetX || 0);
+                let trY = (this.recoilOffsetY || 0);
+                ctx.moveTo(tower.x + trX, tower.y + trY);
+                ctx.lineTo(tower.x + trX + Math.cos(fireAngle) * 2000, tower.y + trY + Math.sin(fireAngle) * 2000);
+                ctx.stroke();
+                ctx.restore();
+            }
+        },
+        onEquip: function () {
+            isCharging = false;
+            this.hasExploded = false;
+            this.recoilOffsetX = 0;
+            this.recoilOffsetY = 0;
+        }
+    },
+    'autoBlaster': {
+        name: 'Auto Blaster',
+        onUpdate: function (dt, angleToMouse, count) {
+            tower.fireTimer -= dt * 1000;
+            if (tower.fireTimer <= 0) {
+                for (let i = 0; i < count; i++) {
+                    let spread = (i - (count - 1) / 2) * 0.15;
+                    bullets.push({
+                        x: tower.x, y: tower.y,
+                        vx: Math.cos(angleToMouse + spread) * 600,
+                        vy: Math.sin(angleToMouse + spread) * 600,
+                        radius: 8, damage: 1, color: '#0ff'
+                    });
+                }
+                tower.maxFireTimer = getFireRate();
+                tower.fireTimer = tower.maxFireTimer;
+                tower.pulse = 1.4; // Expansion effect
+            }
+        },
+        onEquip: function () {
+            tower.fireTimer = tower.maxFireTimer;
+        }
+    }
+};
+
 // --- DOM Elements ---
 const canvas = document.getElementById('gameCanvas');
 const ctx = canvas.getContext('2d');
@@ -122,6 +284,10 @@ const skillTooltip = document.getElementById('skill-tooltip');
 const skillSpLabel = document.getElementById('skill-tree-sp');
 
 let mouseX = 0, mouseY = 0, gameMouseX = 0, gameMouseY = 0, isHovering = false;
+let isCharging = false;
+let chargeStartTime = 0;
+let currentChargeRatio = 0;
+let equippedWeapon = 'chargingBow'; // Default weapon
 
 // --- Resize ---
 canvas.width = 1100;
@@ -149,6 +315,43 @@ window.addEventListener('mousemove', e => {
         skillTreeX = e.clientX - startPanX;
         skillTreeY = e.clientY - startPanY;
         updateSkillTreeTransform();
+    }
+});
+
+// --- Mouse Drag/Pan & Charge Attack Events ---
+window.addEventListener('mousedown', e => {
+    // Check if the click is inside the skill tree viewport and we're currently showing the skill panel
+    if (gameState === 'lobby' && !skillPanel.classList.contains('hidden')) {
+        // Prevent panning if we clicked on a UI button (e.g. Back, Add SP, etc inside the menu)
+        // For simplicity, we just enable it generally since the viewport covers most of the area.
+        const targetClassList = e.target.classList;
+        if (!targetClassList.contains('skill-panel-btn') && !targetClassList.contains('neon-button') && !targetClassList.contains('skill-node')) {
+            isPanning = true;
+            startPanX = e.clientX - skillTreeX;
+            startPanY = e.clientY - skillTreeY;
+            skillViewport.style.cursor = 'grabbing';
+        }
+    } else if (gameState === 'playing') {
+        const rect = canvas.getBoundingClientRect();
+        if (e.clientX >= rect.left && e.clientX <= rect.right && e.clientY >= rect.top && e.clientY <= rect.bottom) {
+            if (WEAPONS[equippedWeapon] && WEAPONS[equippedWeapon].onMouseDown) {
+                WEAPONS[equippedWeapon].onMouseDown(e);
+            }
+        }
+    }
+});
+
+window.addEventListener('mouseup', (e) => {
+    isPanning = false;
+    skillViewport.style.cursor = 'grab';
+
+    if (gameState === 'playing') {
+        if (WEAPONS[equippedWeapon] && WEAPONS[equippedWeapon].onMouseUp) {
+            let chargeDuration = performance.now() - chargeStartTime;
+            let angleToMouse = Math.atan2(gameMouseY - tower.y, gameMouseX - tower.x);
+            let count = getBulletCount();
+            WEAPONS[equippedWeapon].onMouseUp(e, angleToMouse, count, chargeDuration);
+        }
     }
 });
 
@@ -189,18 +392,30 @@ function nextWave() {
     waveText.textContent = `WAVE: ${wave}`;
     bullets = [];
     enemies = [];
+    particles = [];   // 이전 웨이브의 이펙트(폭발, 스파클) 초기화
+    customWalls = []; // 유저가 설치한 특수 벽 초기화 (새 출발)
+    portals = [];     // 적 소환 포탈 초기화
     killsInWave = 0; // 다음 웨이브 시작 시 게이지 초기화
+
+    // dt 폭증 방지: 일시정지(victory) 상태를 해제하기 전 마지막 시간을 현재로 초기화
+    lastTime = performance.now();
     gameState = 'playing';
 }
 
 function showSkillTree() {
     startPanel.classList.add('hidden');
+    document.getElementById('item-panel').classList.add('hidden'); // Hide item panel if returning
     skillPanel.classList.remove('hidden');
     skillTreeScale = 1;
     skillTreeX = skillViewport.clientWidth / 2 - 1500;
     skillTreeY = skillViewport.clientHeight / 2 - 1500;
     updateSkillTreeTransform();
     refreshSkillNodes();
+}
+
+function showItemInventory() {
+    skillPanel.classList.add('hidden');
+    document.getElementById('item-panel').classList.remove('hidden');
 }
 
 btnStart.addEventListener('click', startGame);
@@ -214,6 +429,10 @@ btnIngameBack.addEventListener('click', () => {
     gameState = 'lobby';
     showLobby();
 });
+
+// New Inventory Button Listeners
+document.getElementById('btn-to-inventory').addEventListener('click', showItemInventory);
+document.getElementById('btn-inv-back').addEventListener('click', showSkillTree);
 
 // --- QA Debug ---
 const qaBtn = document.getElementById('btn-qa-toggle');
@@ -281,14 +500,10 @@ document.getElementById('qa-add-score').addEventListener('click', () => {
     }
 });
 
-document.getElementById('qa-spawn-enemy').addEventListener('click', () => {
+document.getElementById('qa-spawn-selected').addEventListener('click', () => {
     if (gameState === 'playing') {
-        nextSpawnTime = 0; // 즉시 스폰 트리거
-    }
-});
+        const type = document.getElementById('qa-monster-type-select').value;
 
-document.getElementById('qa-spawn-goblin').addEventListener('click', () => {
-    if (gameState === 'playing') {
         let side = Math.floor(Math.random() * 4);
         let x, y;
         let offset = 30; // Closer spawn to bring them in sight faster
@@ -297,18 +512,31 @@ document.getElementById('qa-spawn-goblin').addEventListener('click', () => {
         else if (side === 2) { x = Math.random() * canvas.width; y = canvas.height + offset; } // Bottom
         else { x = -offset; y = Math.random() * canvas.height; } // Left
 
-        let speed = 125; // 빠름 (기존 절반)
+        let speed = 100 + Math.random() * 50;
         let angleToCenter = Math.atan2(tower.y - y, tower.x - x);
+
+        // 추가: 정직하게 중앙으로만 오지 않고 약간의 궤도 변수(약 ±15도) 부여
+        angleToCenter += (Math.random() - 0.5) * 0.5;
+
+        // Define monster stats based on selection
+        let hp = 1, maxHp = 1, radius = 35;
+        if (type === 'red_t1') { hp = 1; maxHp = 1; radius = 35; }
+        else if (type === 'red_t2') { hp = 2; maxHp = 2; radius = 38; }
+        else if (type === 'red_t3') { hp = 3; maxHp = 3; radius = 42; }
+        else if (type === 'red_t4') { hp = 1; maxHp = 6; radius = 100; } // 체력 1 (한방컷), 껍데기 개수 6개 유지
+        else if (type === 'golden_goblin') { hp = 1; maxHp = 1; radius = 15; speed = 125; }
 
         enemies.push({
             x: x,
             y: y,
             vx: Math.cos(angleToCenter) * speed,
             vy: Math.sin(angleToCenter) * speed,
-            hp: 6,
-            radius: 10, // 아주 작음 (기존 절반)
-            type: 'golden_goblin'
+            hp: hp,
+            maxHp: maxHp,
+            radius: radius,
+            type: type.startsWith('red') ? 'red' : type
         });
+        console.log(`[QA] Spawned manually: ${type} at ${Math.round(x)}, ${Math.round(y)}`);
     }
 });
 
@@ -408,6 +636,16 @@ function refreshSkillNodes() {
         const y = node.getAttribute('data-y');
         node.style.left = x + 'px';
         node.style.top = y + 'px';
+
+        // CSS 충돌이 없으므로 자바스크립트에서 명시적으로 아이콘 텍스트 주입
+        const icon = node.getAttribute('data-icon');
+        if (icon && node.innerHTML !== icon) {
+            node.innerHTML = icon;
+        }
+
+        // Add proper z-index inline to ensure visibility
+        node.style.zIndex = '50';
+
         node.classList.remove('unlocked', 'available', 'locked');
         if (hasSkill(id)) node.classList.add('unlocked');
         else {
@@ -463,6 +701,29 @@ function drawSkillConnections() {
     });
 }
 
+const WAVE_DATA = [
+    { w: 1, interval: 5000, pools: [{ type: 'red', hp: 1, maxHp: 1, radius: 35, p: 1.0 }] },
+    { w: 2, interval: 4500, pools: [{ type: 'red', hp: 1, maxHp: 1, radius: 35, p: 1.0 }] },
+    { w: 3, interval: 4000, pools: [{ type: 'red', hp: 1, maxHp: 1, radius: 35, p: 0.98 }, { type: 'golden_goblin', hp: 1, maxHp: 1, radius: 15, p: 0.02 }] },
+    { w: 4, interval: 3600, pools: [{ type: 'red', hp: 1, maxHp: 1, radius: 35, p: 0.75 }, { type: 'red', hp: 2, maxHp: 2, radius: 38, p: 0.20 }, { type: 'golden_goblin', hp: 1, maxHp: 1, radius: 15, p: 0.05 }] },
+    { w: 5, interval: 3200, pools: [{ type: 'red', hp: 1, maxHp: 1, radius: 35, p: 0.45 }, { type: 'red', hp: 2, maxHp: 2, radius: 38, p: 0.50 }, { type: 'golden_goblin', hp: 1, maxHp: 1, radius: 15, p: 0.05 }] },
+    { w: 6, interval: 2800, pools: [{ type: 'red', hp: 2, maxHp: 2, radius: 38, p: 0.72 }, { type: 'red', hp: 3, maxHp: 3, radius: 42, p: 0.20 }, { type: 'golden_goblin', hp: 1, maxHp: 1, radius: 15, p: 0.08 }] },
+    { w: 7, interval: 2400, pools: [{ type: 'red', hp: 2, maxHp: 2, radius: 38, p: 0.50 }, { type: 'red', hp: 3, maxHp: 3, radius: 42, p: 0.40 }, { type: 'golden_goblin', hp: 1, maxHp: 1, radius: 15, p: 0.10 }] },
+    { w: 8, interval: 2000, pools: [{ type: 'red', hp: 2, maxHp: 2, radius: 38, p: 0.30 }, { type: 'red', hp: 3, maxHp: 3, radius: 42, p: 0.60 }, { type: 'golden_goblin', hp: 1, maxHp: 1, radius: 15, p: 0.10 }] },
+    { w: 9, interval: 1700, pools: [{ type: 'red', hp: 3, maxHp: 3, radius: 42, p: 0.75 }, { type: 'red', hp: 1, maxHp: 5, radius: 100, p: 0.10 }, { type: 'golden_goblin', hp: 1, maxHp: 1, radius: 15, p: 0.15 }] },
+    { w: 10, interval: 1400, pools: [{ type: 'red', hp: 3, maxHp: 3, radius: 42, p: 0.50 }, { type: 'red', hp: 1, maxHp: 6, radius: 110, p: 0.30 }, { type: 'golden_goblin', hp: 1, maxHp: 1, radius: 15, p: 0.20 }] },
+    { w: 15, interval: 1000, pools: [{ type: 'red', hp: 1, maxHp: 7, radius: 120, p: 0.75 }, { type: 'golden_goblin', hp: 1, maxHp: 1, radius: 15, p: 0.25 }] },
+    { w: 20, interval: 800, pools: [{ type: 'red', hp: 1, maxHp: 8, radius: 130, p: 0.70 }, { type: 'golden_goblin', hp: 1, maxHp: 1, radius: 15, p: 0.30 }] },
+];
+
+function getCurrentWaveConfig() {
+    let best = WAVE_DATA[0];
+    for (let d of WAVE_DATA) {
+        if (wave >= d.w) best = d;
+    }
+    return best;
+}
+
 // --- GAME LOGIC ---
 let gameState = 'lobby';
 let score = 0;
@@ -496,6 +757,8 @@ window.addEventListener('keydown', e => {
 
 window.addEventListener('mousedown', e => {
     if (gameState === 'playing' && ultimateReady && e.button === 0) {
+        // Prevent normal charge if ultimate is fired
+        isCharging = false;
         for (let i = 0; i < 10; i++) {
             let angle = (Math.PI * 2 / 10) * i;
             bullets.push({ x: tower.x, y: tower.y, vx: Math.cos(angle) * 800, vy: Math.sin(angle) * 800, radius: 15 });
@@ -552,20 +815,11 @@ function gameLoop(timestamp) {
         }
     } else { ultimateCharge = 0; ultimateReady = false; }
 
-    if (isHovering || isAttackMode) {
-        tower.fireTimer -= dt * 1000;
-        if (tower.fireTimer <= 0) {
-            let count = getBulletCount();
-            for (let i = 0; i < count; i++) {
-                let angle = Math.random() * Math.PI * 2;
-                bullets.push({ x: tower.x, y: tower.y, vx: Math.cos(angle) * 600, vy: Math.sin(angle) * 600, radius: 12 });
-            }
-            tower.maxFireTimer = getFireRate();
-            tower.fireTimer = tower.maxFireTimer;
-            tower.pulse = 1.4; // Expansion effect
-        }
-    } else {
-        tower.fireTimer = tower.maxFireTimer; // Reset timer when NOT hovering/attacking
+    // Weapon Fire Logic
+    if (WEAPONS[equippedWeapon] && WEAPONS[equippedWeapon].onUpdate) {
+        let count = getBulletCount();
+        let angleToMouse = Math.atan2(gameMouseY - tower.y, gameMouseX - tower.x);
+        WEAPONS[equippedWeapon].onUpdate(dt, angleToMouse, count);
     }
 
     // Smoothly return pulse to 1.0
@@ -574,10 +828,24 @@ function gameLoop(timestamp) {
     bullets.forEach((b, i) => {
         b.x += b.vx * dt; b.y += b.vy * dt;
         customWalls.forEach(w => {
-            if (b.x > w.x && b.x < w.x + w.width && b.y > w.y && b.y < w.y + w.height) {
+            if (b.x + b.radius > w.x && b.x - b.radius < w.x + w.width && b.y + b.radius > w.y && b.y - b.radius < w.y + w.height) {
                 if (w.type === 'AmpWall') { b.vx *= 1.1; b.vy *= 1.1; }
                 else if (w.type === 'RefractWall') { /* Logic simplified for rollback */ }
-                else b.vy *= -1;
+                else {
+                    // Check which edge is closest to determine 4-way reflection direction
+                    let dLeft = (b.x + b.radius) - w.x;
+                    let dRight = (w.x + w.width) - (b.x - b.radius);
+                    let dTop = (b.y + b.radius) - w.y;
+                    let dBottom = (w.y + w.height) - (b.y - b.radius);
+
+                    let minD = Math.min(dLeft, dRight, dTop, dBottom);
+
+                    // 반사하며 벽 밖으로 밀어내어 벽 안에 파묻히는 현상(터널링) 완벽 방지
+                    if (minD === dLeft) { b.vx = -Math.abs(b.vx); b.x = w.x - b.radius; }
+                    else if (minD === dRight) { b.vx = Math.abs(b.vx); b.x = w.x + w.width + b.radius; }
+                    else if (minD === dTop) { b.vy = -Math.abs(b.vy); b.y = w.y - b.radius; }
+                    else if (minD === dBottom) { b.vy = Math.abs(b.vy); b.y = w.y + w.height + b.radius; }
+                }
             }
         });
 
@@ -589,6 +857,8 @@ function gameLoop(timestamp) {
     });
 
     if (timestamp > nextSpawnTime) {
+        let config = getCurrentWaveConfig();
+
         let side = Math.floor(Math.random() * 4);
         let x, y;
         let offset = 30; // Closer spawn to bring them in sight faster
@@ -597,30 +867,45 @@ function gameLoop(timestamp) {
         else if (side === 2) { x = Math.random() * canvas.width; y = canvas.height + offset; } // Bottom
         else { x = -offset; y = Math.random() * canvas.height; } // Left
 
-        let speed = 100 + Math.random() * 50;
+        let speed = 100 + Math.random() * 50; // Speed stays mostly identical
         let angleToCenter = Math.atan2(tower.y - y, tower.x - x);
+
+        // 추가: 정직하게 중앙으로만 오지 않고 약간의 궤도 변수(약 ±15도) 부여
+        angleToCenter += (Math.random() - 0.5) * 0.5;
 
         // Add Portal Effect
         portals.push({
-            x: x,
-            y: y,
+            x: x, y: y,
             life: 1.0,
-            radius: 40,
-            maxRadius: 60,
+            radius: 40, maxRadius: 60,
             color: wave >= 3 ? '#ff00ff' : '#00ffff',
             persistent: wave >= 3 // Wave 3 portals stay longer
         });
 
+        // Determine enemy type based on probability
+        let r = Math.random();
+        let cumulative = 0;
+        let selectedEnemy = config.pools[0];
+        for (let pool of config.pools) {
+            cumulative += pool.p;
+            if (r <= cumulative) {
+                selectedEnemy = pool;
+                break;
+            }
+        }
+
         enemies.push({
-            x: x,
-            y: y,
+            x: x, y: y,
             vx: Math.cos(angleToCenter) * speed,
             vy: Math.sin(angleToCenter) * speed,
-            hp: 1,
-            radius: 35 // 몬스터 크기를 다시 35로 복구 (사용자 요청)
+            hp: selectedEnemy.hp,
+            maxHp: selectedEnemy.maxHp,
+            radius: selectedEnemy.radius,
+            type: selectedEnemy.type
         });
-        console.log(`Enemy spawned at: ${Math.round(x)}, ${Math.round(y)}`);
-        nextSpawnTime = timestamp + 5000;
+
+        console.log(`Enemy spawned at: ${Math.round(x)}, ${Math.round(y)}, type: ${selectedEnemy.type}`);
+        nextSpawnTime = timestamp + config.interval;
 
         // Game Over Condition: 10 or more enemies
         if (enemies.length >= 10) {
@@ -662,65 +947,190 @@ function gameLoop(timestamp) {
         if (e.y > canvas.height && e.vy > 0) e.vy *= -1;
 
         bullets.forEach((b, j) => {
-            if (b.active !== false && Math.hypot(e.x - b.x, e.y - b.y) < e.radius + b.radius) {
-                e.hp--;
-                b.active = false; // Mark for removal
-                if (e.hp <= 0) {
-                    e.dead = true;
-                    if (e.type === 'golden_goblin') {
-                        score += 500;
-                        addXP(50); // 엄청난 XP 보상
-                        for (let k = 0; k < 50; k++) {
-                            let angle = Math.random() * Math.PI * 2;
-                            let speed = 200 + Math.random() * 400; // 넓게 퍼짐
-                            particles.push({
-                                x: e.x, y: e.y,
-                                vx: Math.cos(angle) * speed,
-                                vy: Math.sin(angle) * speed,
-                                life: 1.5,
-                                size: 3 + Math.random() * 5,
-                                angle: angle,
-                                rotSpeed: (Math.random() - 0.5) * 15,
-                                color: '#ffd700'
-                            });
-                        }
-                    } else {
-                        score++;
-                        killsInWave++;
-                        addXP(1);
+            let dist = Math.hypot(e.x - b.x, e.y - b.y);
+            if (b.active !== false && dist < e.radius + b.radius) {
 
-                        // Wave Clear Condition
-                        if (killsInWave >= 10) {
-                            showWaveClear();
-                        }
+                // Elite Monster (T4) Armor Reflection Logic
+                let hitArmor = false;
 
-                        // Improved explosive death shards
-                        for (let k = 0; k < 30; k++) {
-                            let angle = Math.random() * Math.PI * 2;
-                            let speed = 100 + Math.random() * 250;
-                            particles.push({
-                                x: e.x, y: e.y,
-                                vx: Math.cos(angle) * speed,
-                                vy: Math.sin(angle) * speed,
-                                life: 1.0,
-                                size: 2 + Math.random() * 4,
-                                angle: angle,
-                                rotSpeed: (Math.random() - 0.5) * 10
-                            });
+                if (e.maxHp >= 5 && e.hp > 0) {
+                    b.passedShields = b.passedShields || new Set();
+
+                    // 방패에 막 튕긴 총알은 0.15초 동안 다시 장갑에 부딪히지 않음 (터널링, 다단히트 완벽 방지)
+                    let recentlyReflected = b.reflectedTimer && performance.now() < b.reflectedTimer;
+
+                    if (!b.passedShields.has(e) && !recentlyReflected) {
+                        // 총알이 무사히 장갑 두께(Outer Shell)를 25px 이상 뚫고 뱃속 깊은 빈 공간(허공)으로 들어온 상태라면
+                        // 더 이상 외부 장갑의 회전이나 뒷면 각도에 간섭받지 않고 프리패스로 코어로 직진하도록 권한(passedShields)을 즉시 부여합니다!
+                        if (dist < e.radius - 25) {
+                            b.passedShields.add(e);
+                        } else {
+                            let hitAngle = Math.atan2(b.y - e.y, b.x - e.x);
+
+                            let totalArcs = e.maxHp;
+                            let arcSpan = (Math.PI * 2) / totalArcs;
+                            let gapAngle = totalArcs > 1 ? arcSpan * 0.6 : 0;
+                            let solidAngle = arcSpan - gapAngle; // 실제 장갑이 있는 비중 길이
+
+                            // 수정: e.vx에 따른 역회전 연산 제거 (vx가 0에 가까우면 부호가 무작위로 바뀌며 장갑이 덜덜거림=터널링 발생 원인)
+                            let rot = (e.radius * 2.5) + (timestamp / 1500);
+
+                            for (let k = 0; k < e.maxHp; k++) {
+                                // 각 장갑 조각의 정확한 '중앙 각도' (수정: 시작점이 아니라 조각의 중앙점)
+                                let pieceCenter = rot + k * arcSpan + (arcSpan / 2);
+
+                                // hitAngle과 장갑 조각 중앙 각도의 차이 구하기 (-PI ~ PI 범위로 정규화)
+                                let diff = hitAngle - pieceCenter;
+                                diff = Math.atan2(Math.sin(diff), Math.cos(diff));
+
+                                // 이 차이의 절대값이 장갑 절반 길이(solidAngle / 2) + 약간의 총알 오차 이내면 충돌
+                                let bulletAng = Math.asin(Math.min(1, b.radius / Math.max(1, dist))) * 0.5;
+
+                                if (Math.abs(diff) <= (solidAngle / 2) + bulletAng) {
+                                    hitArmor = true;
+                                    break;
+                                }
+                            }
+
+                            // (주의) 이전 버전에 있던 치명적인 버그인 if (!hitArmor) b.passedShields.add(e); 삭제 완료
+                            // 밖에서 잠깐 틈새를 봤다고 통과했다고 속단하지 않고, 완전히 안으로 파고들어갔을 때만(dist < e.radius - 25) 인정함!
                         }
                     }
-
-                    // Add an explosive flash particle (공통)
-                    particles.push({
-                        x: e.x, y: e.y,
-                        vx: 0, vy: 0,
-                        life: 0.5,
-                        size: e.radius * 2,
-                        type: 'flash',
-                        color: e.type === 'golden_goblin' ? '#ffd700' : '#ffffff'
-                    });
                 }
-            }
+
+                if (hitArmor) {
+                    // 원래의 직관적인 '반사(Bounce)' 로직으로 복구하되 다단 히트를 막습니다.
+                    let normalAngle = Math.atan2(b.y - e.y, b.x - e.x);
+                    let speed = Math.hypot(b.vx, b.vy);
+                    let moveAngle = Math.atan2(b.vy, b.vx);
+
+                    let reflectAngle = 2 * normalAngle - moveAngle - Math.PI;
+
+                    b.vx = Math.cos(reflectAngle) * speed;
+                    b.vy = Math.sin(reflectAngle) * speed;
+
+                    // Push bullet exactly outside the surface curve to prevent getting stuck
+                    let overlap = (e.radius + b.radius) - dist + 10;
+                    if (overlap > 0) {
+                        b.x += Math.cos(normalAngle) * overlap;
+                        b.y += Math.sin(normalAngle) * overlap;
+                    }
+
+                    // 0.5초 동안 장갑판(Armor) 체크를 생략하게 해서, 덜덜거리며 여러 번 튕기는 버그 완벽 차단!
+                    b.reflectedTimer = performance.now() + 500;
+
+                    // 마찰 불꽃 이펙트
+                    for (let p = 0; p < 4; p++) {
+                        particles.push({
+                            x: b.x - Math.cos(normalAngle) * b.radius, y: b.y - Math.sin(normalAngle) * b.radius,
+                            vx: (Math.random() - 0.5) * 150, vy: (Math.random() - 0.5) * 150,
+                            life: 0.4, size: 2, color: '#9e9e9e', type: 'sparkle'
+                        });
+                    }
+
+                    return; // Skip damage logic
+                }
+
+                // If not hit armor, make sure it hits the CORE before damage
+                // 정예 몬스터(maxHp >= 5)의 코어 사이즈를 껍데기에 가깝게 대폭 확대
+                let coreRadius = (e.maxHp >= 5) ? Math.max(10, e.radius - 28) : e.radius;
+
+                if (dist < coreRadius + b.radius) {
+                    e.hp -= (b.damage || 1);
+                    b.active = false; // Mark for removal
+                    e.hitFlash = performance.now(); // 피격 시 하얗게 번쩍이는 타이머
+
+                    // 코어 타격 시 타격감(피격 이펙트) 추가
+                    for (let p = 0; p < 8; p++) {
+                        particles.push({
+                            x: b.x, y: b.y,
+                            vx: (Math.random() - 0.5) * 200, vy: (Math.random() - 0.5) * 200,
+                            life: 0.4, size: 2 + Math.random() * 2, color: '#ff003c', type: 'sparkle'
+                        });
+                    }
+
+                    // Split Shot (분열탄) 로직
+                    if (hasSkill('SplitShot') && !b.isFragment) {
+                        // 총알의 원래 방향(각도)
+                        let baseAngle = Math.atan2(b.vy, b.vx);
+                        let speed = Math.hypot(b.vx, b.vy) * 0.9; // 파편은 살짝 느리거나 비슷함
+                        let spread = 0.5; // V자 각도 (약 30도)
+
+                        bullets.push({
+                            x: b.x, y: b.y,
+                            vx: Math.cos(baseAngle + spread) * speed,
+                            vy: Math.sin(baseAngle + spread) * speed,
+                            radius: b.radius, // 데미지(크기) 원본과 동일하게
+                            isFragment: true, // 파편은 다시 분열하지 않음
+                            passedShields: b.passedShields ? new Set(b.passedShields) : new Set() // 파편도 부모가 통과한 장갑 위상 그대로 상속
+                        });
+                        bullets.push({
+                            x: b.x, y: b.y,
+                            vx: Math.cos(baseAngle - spread) * speed,
+                            vy: Math.sin(baseAngle - spread) * speed,
+                            radius: b.radius,
+                            isFragment: true,
+                            passedShields: b.passedShields ? new Set(b.passedShields) : new Set()
+                        });
+                    }
+
+                    if (e.hp <= 0) {
+                        e.dead = true;
+                        if (e.type === 'golden_goblin') {
+                            score += 500;
+                            addXP(50); // 엄청난 XP 보상
+                            for (let k = 0; k < 50; k++) {
+                                let angle = Math.random() * Math.PI * 2;
+                                let speed = 200 + Math.random() * 400; // 넓게 퍼짐
+                                particles.push({
+                                    x: e.x, y: e.y,
+                                    vx: Math.cos(angle) * speed,
+                                    vy: Math.sin(angle) * speed,
+                                    life: 1.5,
+                                    size: 3 + Math.random() * 5,
+                                    angle: angle,
+                                    rotSpeed: (Math.random() - 0.5) * 15,
+                                    color: '#ffd700'
+                                });
+                            }
+                        } else {
+                            score++;
+                            killsInWave++;
+                            addXP(1);
+
+                            // Wave Clear Condition
+                            if (killsInWave >= 10) {
+                                showWaveClear();
+                            }
+
+                            // Improved explosive death shards
+                            for (let k = 0; k < 30; k++) {
+                                let angle = Math.random() * Math.PI * 2;
+                                let speed = 100 + Math.random() * 250;
+                                particles.push({
+                                    x: e.x, y: e.y,
+                                    vx: Math.cos(angle) * speed,
+                                    vy: Math.sin(angle) * speed,
+                                    life: 1.0,
+                                    size: 2 + Math.random() * 4,
+                                    angle: angle,
+                                    rotSpeed: (Math.random() - 0.5) * 10
+                                });
+                            }
+                        }
+
+                        // Add an explosive flash particle (공통)
+                        particles.push({
+                            x: e.x, y: e.y,
+                            vx: 0, vy: 0,
+                            life: 0.5,
+                            size: e.radius * 2,
+                            type: 'flash',
+                            color: e.type === 'golden_goblin' ? '#ffd700' : '#ffffff'
+                        });
+                    }
+                }
+            } // Close if (dist < coreRadius + b.radius)
         });
     });
 
@@ -766,15 +1176,30 @@ function render() {
 
     if (gameState === 'lobby') return;
 
-    // Tower
-    ctx.strokeStyle = '#0ff'; ctx.lineWidth = 3;
-    ctx.beginPath(); ctx.arc(tower.x, tower.y, tower.radius * tower.pulse, 0, Math.PI * 2); ctx.stroke();
+    // Tower Base
+    ctx.strokeStyle = '#0ff';
+    ctx.lineWidth = 3;
 
-    // Charging Animation
-    if (isHovering || isAttackMode) {
-        let chargeRatio = 1 - Math.max(0, tower.fireTimer / tower.maxFireTimer);
-        ctx.fillStyle = '#0ff';
-        ctx.beginPath(); ctx.arc(tower.x, tower.y, tower.radius * chargeRatio * tower.pulse, 0, Math.PI * 2); ctx.fill();
+    // Change base color to match full charge
+    if (isCharging && currentChargeRatio >= 1 && equippedWeapon === 'chargingBow') {
+        ctx.strokeStyle = '#ffcc00';
+    }
+
+    let baseRx = WEAPONS[equippedWeapon] && WEAPONS[equippedWeapon].recoilOffsetX ? WEAPONS[equippedWeapon].recoilOffsetX : 0;
+    let baseRy = WEAPONS[equippedWeapon] && WEAPONS[equippedWeapon].recoilOffsetY ? WEAPONS[equippedWeapon].recoilOffsetY : 0;
+
+    // Add shake to base tower rendering as well if fully charged
+    if (isCharging && currentChargeRatio >= 1 && equippedWeapon === 'chargingBow') {
+        baseRx += (Math.random() - 0.5) * 6;
+        baseRy += (Math.random() - 0.5) * 6;
+    }
+
+    ctx.beginPath(); ctx.arc(tower.x + baseRx, tower.y + baseRy, tower.radius * tower.pulse, 0, Math.PI * 2); ctx.stroke();
+
+    // Weapon-specific Rendering
+    if (WEAPONS[equippedWeapon] && WEAPONS[equippedWeapon].onRender) {
+        let angleToMouse = Math.atan2(gameMouseY - tower.y, gameMouseX - tower.x);
+        WEAPONS[equippedWeapon].onRender(ctx, angleToMouse);
     }
 
 
@@ -783,8 +1208,12 @@ function render() {
     portals.forEach(p => {
         ctx.save();
         ctx.strokeStyle = p.color;
-        ctx.lineWidth = 4;
-        ctx.globalAlpha = p.life;
+
+        // 두께를 반으로 줄이고, 약간 흐릿하게(blur) 빛나도록 설정
+        ctx.lineWidth = 2;
+        ctx.globalAlpha = p.life * 0.7; // 투명도도 살짝 낮춰서 은은하게
+        ctx.shadowBlur = 10;
+        ctx.shadowColor = p.color;
 
         // Outer ring
         ctx.beginPath();
@@ -792,7 +1221,7 @@ function render() {
         ctx.stroke();
 
         // Inner vortex effect
-        ctx.lineWidth = 2;
+        ctx.lineWidth = 1;
         ctx.setLineDash([10, 5]);
         ctx.beginPath();
         ctx.arc(p.x, p.y, p.radius * 0.6, performance.now() / 200, performance.now() / 200 + Math.PI * 1.5);
@@ -802,7 +1231,12 @@ function render() {
     });
 
     // Bullets & Enemies
-    ctx.fillStyle = '#0ff'; bullets.forEach(b => { ctx.beginPath(); ctx.arc(b.x, b.y, b.radius, 0, Math.PI * 2); ctx.fill(); });
+    bullets.forEach(b => {
+        ctx.fillStyle = b.color || '#0ff';
+        ctx.beginPath();
+        ctx.arc(b.x, b.y, b.radius, 0, Math.PI * 2);
+        ctx.fill();
+    });
 
     // Glowing Hollow Enemies (Fixed: No shadowBlur to avoid invisibility)
     enemies.forEach(e => {
@@ -812,16 +1246,61 @@ function render() {
             ctx.fillStyle = 'rgba(255, 215, 0, 0.4)';
             ctx.shadowBlur = 15;
             ctx.shadowColor = '#ffd700';
-        } else {
-            ctx.strokeStyle = '#ff003c';
-            ctx.fillStyle = 'rgba(255, 0, 60, 0.2)';
-        }
 
-        ctx.lineWidth = 3;
-        ctx.beginPath();
-        ctx.arc(e.x, e.y, e.radius, 0, Math.PI * 2);
-        ctx.stroke();
-        ctx.fill();
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            ctx.arc(e.x, e.y, e.radius, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.fill();
+        } else {
+            // "Red Monster" - Segmented Border (User Image Style)
+            let currentHp = Math.max(0, e.hp);
+            let maxHp = e.maxHp || 1;
+
+            // 1. Inner Red Core
+            // 피격 직후(hitFlash)라면 코어를 잠깐 하얗게 빛나게 만듭니다.
+            let isFlashing = e.hitFlash && (performance.now() - e.hitFlash < 100);
+            ctx.fillStyle = isFlashing ? '#ffffff' : 'rgba(255, 0, 60, 0.2)';
+            ctx.strokeStyle = isFlashing ? '#ffffff' : '#ff003c';
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+
+            // 정예 몬스터의 내부 코어 크기를 타격 판정과 일치하게 렌더링에 반영 (장갑에 가깝게 확대)
+            let coreDrawRadius = (maxHp >= 5) ? Math.max(10, e.radius - 28) : Math.max(5, e.radius - 8);
+            ctx.arc(e.x, e.y, coreDrawRadius, 0, Math.PI * 2);
+
+            ctx.fill();
+            ctx.stroke();
+
+            // 1.5 코어 중앙에 남은 체력 숫자를 지우는 요청 반영 (체력을 1방컷으로 바꿨으므로 불필요)
+            // (삭제됨)
+
+            // 2. Outer Segmented Border (HP Arcs)
+            if (maxHp > 1) {
+                let totalArcs = maxHp;
+                let arcSpan = (Math.PI * 2) / totalArcs;
+                // 정예 몬스터는 빈틈(gap)을 넓게 주어 관통 저격 유도
+                let gapAngle = totalArcs > 1 ? (maxHp >= 5 ? arcSpan * 0.6 : arcSpan * 0.2) : 0;
+
+                ctx.strokeStyle = '#9e9e9e';
+                ctx.lineWidth = 8; // 장갑 시각적 두께 2배 확대
+
+                // 수정: 렌더링 역시 e.vx 부호에 따른 역회전 연산 제거 (물리와 일치)
+                let rot = (e.radius * 2.5) + (performance.now() / 1500);
+
+                // 정예 몬스터(maxHp >= 5)는 절대 부서지지 않는 철벽 아머, 그 외는 맞을수록 깎임
+                let renderArcs = maxHp >= 5 ? maxHp : currentHp;
+
+                for (let i = 0; i < renderArcs; i++) {
+                    let startAngle = rot + i * arcSpan + gapAngle / 2;
+                    let endAngle = rot + (i + 1) * arcSpan - gapAngle / 2;
+
+                    ctx.beginPath();
+                    ctx.arc(e.x, e.y, e.radius, startAngle, endAngle);
+                    ctx.stroke();
+                }
+            }
+        }
         ctx.restore();
     });
 
@@ -856,3 +1335,26 @@ function render() {
 // Start
 showLobby();
 requestAnimationFrame(gameLoop);
+
+// Initialize default equipped display
+document.querySelectorAll('.item-slot').forEach(slot => {
+    slot.classList.remove('equipped');
+    if (slot.getAttribute('data-id') === equippedWeapon) {
+        slot.classList.add('equipped');
+    }
+
+    // Equip on click
+    slot.addEventListener('click', () => {
+        // Remove currently equipped class from all
+        document.querySelectorAll('.item-slot').forEach(s => s.classList.remove('equipped'));
+
+        // Equip this one
+        slot.classList.add('equipped');
+        equippedWeapon = slot.getAttribute('data-id');
+
+        // Reset attack states to avoid bugs when switching
+        if (WEAPONS[equippedWeapon] && WEAPONS[equippedWeapon].onEquip) {
+            WEAPONS[equippedWeapon].onEquip();
+        }
+    });
+});
