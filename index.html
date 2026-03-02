@@ -219,6 +219,12 @@
                         <button class="qa-btn" id="qa-spawn-selected"
                             style="flex: 0 0 auto; padding: 4px 8px; margin: 0;">&#128126; 소환</button>
                     </div>
+                    <div style="display: flex; gap: 5px; margin-top: 4px; margin-bottom: 2px;">
+                        <input type="number" id="qa-wave-input" value="10" min="1" max="100"
+                            style="flex: 1; background: #000; color: #ff6600; border: 1px solid rgba(255,100,0,0.5); border-radius: 4px; padding: 4px; font-family: 'Orbitron', sans-serif; font-size: 11px; outline: none; text-align: center;">
+                        <button class="qa-btn" id="qa-wave-jump" style="flex: 0 0 auto; padding: 4px 8px; margin: 0;">🚀
+                            웨이브 이동</button>
+                    </div>
                     <button class="qa-btn" id="qa-reset-level"
                         style="color:#ff3333; border-color:rgba(255,50,50,0.5);">&#11035; 레벨/XP 초기화</button>
                 </div>
@@ -264,6 +270,12 @@
                     style="cursor: pointer;">
                     <span style="font-size: 32px;">🔫</span>
                     <div style="font-size: 10px; margin-top: 5px; font-weight: bold; color: #fff;">AUTO BLASTER</div>
+                </div>
+                <!-- Test Fast Blaster -->
+                <div class="item-slot" data-id="testBlaster"
+                    title="Test Blaster: Super fast auto-fire for testing purposes." style="cursor: pointer;">
+                    <span style="font-size: 32px;">⚡</span>
+                    <div style="font-size: 10px; margin-top: 5px; font-weight: bold; color: #fff;">TEST BLASTER</div>
                 </div>
             </div>
             <div class="panel-buttons">

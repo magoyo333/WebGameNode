@@ -166,10 +166,10 @@ const WEAPONS = {
             let ry = (this.recoilOffsetY || 0) + shakeY;
 
             if (isCharging) {
-                // Keep internal charging ball cyan (#0ff) as before
+                // Keep internal charging ball cyan (#0ff) as before, but cap it exactly at inner border!
                 ctx.fillStyle = '#0ff';
                 ctx.beginPath();
-                ctx.arc(tower.x + rx, tower.y + ry, tower.radius * currentChargeRatio * tower.pulse, 0, Math.PI * 2);
+                ctx.arc(tower.x + rx, tower.y + ry, (tower.radius - 2) * currentChargeRatio * tower.pulse, 0, Math.PI * 2);
                 ctx.fill();
 
                 // Draw physical Charge Bar below tower
@@ -233,6 +233,27 @@ const WEAPONS = {
         },
         onEquip: function () {
             tower.fireTimer = tower.maxFireTimer;
+        }
+    },
+    'testBlaster': {
+        name: 'Test Blaster',
+        onUpdate: function (dt, angleToMouse, count) {
+            tower.fireTimer -= dt * 1000;
+            if (tower.fireTimer <= 0) {
+                // 테스트용 기관총: 아주 빠른 탄속과 여유로운 연사력 (1초 대기)
+                bullets.push({
+                    x: tower.x, y: tower.y,
+                    vx: Math.cos(angleToMouse) * 1500,
+                    vy: Math.sin(angleToMouse) * 1500,
+                    radius: 8, damage: 1, color: '#ff00ff'
+                });
+                tower.maxFireTimer = 1000; // 1000ms = 1초에 1발
+                tower.fireTimer = tower.maxFireTimer;
+                tower.pulse = 1.2;
+            }
+        },
+        onEquip: function () {
+            tower.fireTimer = 0; // 장착 즉시 한발 발사 시작
         }
     }
 };
@@ -537,6 +558,32 @@ document.getElementById('qa-spawn-selected').addEventListener('click', () => {
             type: type.startsWith('red') ? 'red' : type
         });
         console.log(`[QA] Spawned manually: ${type} at ${Math.round(x)}, ${Math.round(y)}`);
+    }
+});
+
+document.getElementById('qa-wave-jump').addEventListener('click', () => {
+    if (gameState === 'playing' || gameState === 'victory') {
+        const targetWave = parseInt(document.getElementById('qa-wave-input').value, 10);
+        if (isNaN(targetWave) || targetWave < 1) return;
+
+        wave = targetWave;
+        waveText.textContent = `WAVE: ${wave}`;
+
+        // 화면에 있는 모든 적 파괴 및 로직 초기화 
+        bullets = [];
+        enemies = [];
+        particles = [];
+        customWalls = [];
+        portals = [];
+        killsInWave = 0;
+
+        // 현재 화면 정리 후 웨이브 바로 속개
+        gameState = 'playing';
+        waveClearPanel.classList.add('hidden');
+        lastTime = performance.now();
+        updateGaugesUI();
+
+        console.log(`[QA] Jumped to wave ${wave}`);
     }
 });
 
@@ -949,6 +996,8 @@ function gameLoop(timestamp) {
         bullets.forEach((b, j) => {
             let dist = Math.hypot(e.x - b.x, e.y - b.y);
             if (b.active !== false && dist < e.radius + b.radius) {
+                // 자신이 태어났을 때 이미 타격했던 부모 몬스터는 분열 파편이 무시합니다 (다단히트 방지)
+                if (b.ignoredEnemies && b.ignoredEnemies.has(e)) return;
 
                 // Elite Monster (T4) Armor Reflection Logic
                 let hitArmor = false;
@@ -1032,8 +1081,9 @@ function gameLoop(timestamp) {
                 }
 
                 // If not hit armor, make sure it hits the CORE before damage
-                // 정예 몬스터(maxHp >= 5)의 코어 사이즈를 껍데기에 가깝게 대폭 확대
-                let coreRadius = (e.maxHp >= 5) ? Math.max(10, e.radius - 28) : e.radius;
+                // 정예 몬스터(maxHp >= 5)는 확대한 코어 크기 사용, 일반 몬스터는 (코어 고정 크기 + 남은 테두리에 맞춰) 히트박스를 설정합니다.
+                let currentVisualRadius = e.maxHp >= 5 ? e.radius : e.radius - ((e.maxHp - e.hp) * 6);
+                let coreRadius = (e.maxHp >= 5) ? Math.max(10, e.radius - 28) : currentVisualRadius;
 
                 if (dist < coreRadius + b.radius) {
                     e.hp -= (b.damage || 1);
@@ -1055,22 +1105,27 @@ function gameLoop(timestamp) {
                         let baseAngle = Math.atan2(b.vy, b.vx);
                         let speed = Math.hypot(b.vx, b.vy) * 0.9; // 파편은 살짝 느리거나 비슷함
                         let spread = 0.5; // V자 각도 (약 30도)
+                        let dmg = b.damage || 1;
 
                         bullets.push({
                             x: b.x, y: b.y,
                             vx: Math.cos(baseAngle + spread) * speed,
                             vy: Math.sin(baseAngle + spread) * speed,
                             radius: b.radius, // 데미지(크기) 원본과 동일하게
+                            damage: dmg,
                             isFragment: true, // 파편은 다시 분열하지 않음
-                            passedShields: b.passedShields ? new Set(b.passedShields) : new Set() // 파편도 부모가 통과한 장갑 위상 그대로 상속
+                            passedShields: b.passedShields ? new Set(b.passedShields) : new Set(), // 파편도 부모가 통과한 장갑 위상 그대로 상속
+                            ignoredEnemies: new Set([e]) // 자기가 태어난 몬스터는 다단히트하지 않고 관통
                         });
                         bullets.push({
                             x: b.x, y: b.y,
                             vx: Math.cos(baseAngle - spread) * speed,
                             vy: Math.sin(baseAngle - spread) * speed,
                             radius: b.radius,
+                            damage: dmg,
                             isFragment: true,
-                            passedShields: b.passedShields ? new Set(b.passedShields) : new Set()
+                            passedShields: b.passedShields ? new Set(b.passedShields) : new Set(),
+                            ignoredEnemies: new Set([e])
                         });
                     }
 
@@ -1257,47 +1312,59 @@ function render() {
             let currentHp = Math.max(0, e.hp);
             let maxHp = e.maxHp || 1;
 
-            // 1. Inner Red Core
-            // 피격 직후(hitFlash)라면 코어를 잠깐 하얗게 빛나게 만듭니다.
+            // 1. Inner Red Core & Flash Style
+            // 피격 직후(hitFlash)라면 잠깐 하얗게 빛나게 만듭니다.
             let isFlashing = e.hitFlash && (performance.now() - e.hitFlash < 100);
             ctx.fillStyle = isFlashing ? '#ffffff' : 'rgba(255, 0, 60, 0.2)';
             ctx.strokeStyle = isFlashing ? '#ffffff' : '#ff003c';
-            ctx.lineWidth = 3;
-            ctx.beginPath();
 
-            // 정예 몬스터의 내부 코어 크기를 타격 판정과 일치하게 렌더링에 반영 (장갑에 가깝게 확대)
-            let coreDrawRadius = (maxHp >= 5) ? Math.max(10, e.radius - 28) : Math.max(5, e.radius - 8);
-            ctx.arc(e.x, e.y, coreDrawRadius, 0, Math.PI * 2);
+            if (maxHp >= 5) {
+                // --- 정예 몬스터 (T4) 전용 렌더링 ---
+                // 중앙 고정 코어 그리기
+                ctx.lineWidth = 3;
+                ctx.beginPath();
+                let coreDrawRadius = Math.max(10, e.radius - 28);
+                ctx.arc(e.x, e.y, coreDrawRadius, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.stroke();
 
-            ctx.fill();
-            ctx.stroke();
-
-            // 1.5 코어 중앙에 남은 체력 숫자를 지우는 요청 반영 (체력을 1방컷으로 바꿨으므로 불필요)
-            // (삭제됨)
-
-            // 2. Outer Segmented Border (HP Arcs)
-            if (maxHp > 1) {
+                // 등분된 완강한 회색 철벽 테두리 그리기
                 let totalArcs = maxHp;
                 let arcSpan = (Math.PI * 2) / totalArcs;
-                // 정예 몬스터는 빈틈(gap)을 넓게 주어 관통 저격 유도
-                let gapAngle = totalArcs > 1 ? (maxHp >= 5 ? arcSpan * 0.6 : arcSpan * 0.2) : 0;
+                let gapAngle = arcSpan * 0.6; // 관통 저격 유도 틈새
 
                 ctx.strokeStyle = '#9e9e9e';
-                ctx.lineWidth = 8; // 장갑 시각적 두께 2배 확대
-
-                // 수정: 렌더링 역시 e.vx 부호에 따른 역회전 연산 제거 (물리와 일치)
+                ctx.lineWidth = 8;
                 let rot = (e.radius * 2.5) + (performance.now() / 1500);
 
-                // 정예 몬스터(maxHp >= 5)는 절대 부서지지 않는 철벽 아머, 그 외는 맞을수록 깎임
-                let renderArcs = maxHp >= 5 ? maxHp : currentHp;
-
-                for (let i = 0; i < renderArcs; i++) {
+                for (let i = 0; i < maxHp; i++) {
                     let startAngle = rot + i * arcSpan + gapAngle / 2;
                     let endAngle = rot + (i + 1) * arcSpan - gapAngle / 2;
 
                     ctx.beginPath();
                     ctx.arc(e.x, e.y, e.radius, startAngle, endAngle);
                     ctx.stroke();
+                }
+            } else {
+                // --- 일반 레드 몬스터 (T1, T2, T3) 전용 렌더링 ---
+                // 중앙 고정 코어 그리기 (항상 1개 존재)
+                ctx.lineWidth = 3;
+                ctx.beginPath();
+                // T2/T3 몬스터의 고정 코어 크기 (테두리 겹 수가 가장 많을 때 안쪽 공간을 차지함)
+                let baseCoreRadius = Math.max(8, e.radius - (maxHp * 6));
+                ctx.arc(e.x, e.y, baseCoreRadius, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.stroke();
+
+                // 2. 바깥쪽 테두리 그리기 (체력이 1보다 클 때만, 즉 추가 테두리가 있을 때만 위로 겹쳐서 그림)
+                if (currentHp > 1) {
+                    for (let i = 0; i < currentHp - 1; i++) {
+                        ctx.beginPath();
+                        // 6px 간격으로 바깥쪽에 테두리 추가
+                        let r = baseCoreRadius + ((i + 1) * 6);
+                        ctx.arc(e.x, e.y, r, 0, Math.PI * 2);
+                        ctx.stroke();
+                    }
                 }
             }
         }
