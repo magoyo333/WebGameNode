@@ -62,7 +62,6 @@
                 <div style="flex:1;"></div>
                 <!-- hidden SP value used by script -->
                 <button id="btn-to-inventory" class="skill-panel-btn inv-btn">INVENTORY</button>
-                <button id="btn-add-sp" class="skill-panel-btn sp-btn">+100 SP</button>
                 <button id="btn-reset-skills" class="skill-panel-btn reset-btn">RESET</button>
                 <button id="btn-back" class="skill-panel-btn back-btn">BACK</button>
             </div>
@@ -74,51 +73,78 @@
                     <svg id="skill-tree-svg"
                         style="position:absolute;top:0;left:0;pointer-events:none;width:3000px;height:3000px;"></svg>
 
-                    <!-- Base Skill -->
-                    <div class="skill-node" id="node-SplitShot" data-id="SplitShot" data-cost="1" data-req=""
-                        data-x="1500" data-y="1300" data-icon="&#128165;" data-name="SPLIT SHOT"
-                        data-desc="적 타격 시 총알이 2개로 갈라져 흩어집니다. 데미지는 동일합니다;">&#128165;</div>
+                    <!-- Central Weapon Socket -->
+                    <div id="node-WeaponSocket" data-x="1500" data-y="1500" style="left: 1500px; top: 1500px;">
+                        <span id="socket-icon" class="socket-icon"
+                            style="opacity: 0.5; filter: grayscale(100%);">?</span>
+                        <div id="socket-name" class="socket-name">NO WEAPON</div>
+                    </div>
 
-                    <!-- Center Core -->
-                    <div class="skill-node" id="node-AttackSpeed1" data-id="AttackSpeed1" data-cost="1"
-                        data-req="SplitShot" data-x="1500" data-y="1500" data-icon="&#9889;" data-name="FAST FIRE I"
-                        data-desc="발사 쿨다운을 크게 줄입니다;">&#9889;</div>
+                    <!-- Auto Blaster Skills / Left Branch -->
+                    <!-- Global HP Up / Upward Branch -->
+                    <div class="skill-node" id="node-HPUp" data-weapon="global" data-id="HPUp" data-cost="1"
+                        data-req="WeaponSocket" data-x="1500" data-y="1350" data-icon="&#10084;"
+                        data-name="HEALTH BOOST" data-desc="허용 최대 적(HP) 상한선을 증가시켜 더 오래 버틸 수 있게 됩니다. (최대 5레벨)"
+                        data-max-level="5">&#10084;</div>
 
-                    <!-- Right Branch -->
-                    <div class="skill-node" id="node-AttackSpeed2" data-id="AttackSpeed2" data-cost="2"
-                        data-req="AttackSpeed1" data-x="1650" data-y="1400" data-icon="&#9889;&#9889;"
-                        data-name="FAST FIRE II" data-desc="발사 쿨다운을 더욱 단축합니다;">&#9889;&#9889;</div>
+                    <div class="skill-node" id="node-SplitShot" data-weapon="autoBlaster" data-id="SplitShot"
+                        data-cost="1" data-req="WeaponSocket" data-x="1350" data-y="1500" data-icon="&#128165;"
+                        data-name="SPLIT SHOT" data-desc="[Auto Blaster] 적 타격 시 총알이 2개로 갈라져 흩어집니다. 데미지는 동일합니다;">
+                        &#128165;</div>
 
-                    <div class="skill-node" id="node-MultiShot1" data-id="MultiShot1" data-cost="2"
-                        data-req="AttackSpeed1" data-x="1650" data-y="1600" data-icon="&#9802;" data-name="TWIN SHOT"
-                        data-desc="총알 2발을 동시에 발사합니다;">&#9802;</div>
+                    <div class="skill-node" id="node-AttackSpeed1" data-weapon="autoBlaster" data-id="AttackSpeed1"
+                        data-cost="1" data-req="SplitShot" data-x="1200" data-y="1500" data-icon="&#9889;"
+                        data-name="FAST FIRE I" data-desc="[Auto Blaster] 발사 쿨다운을 크게 줄입니다;">&#9889;</div>
 
-                    <!-- Left Branch -->
-                    <div class="skill-node" id="node-PlaceWall" data-id="PlaceWall" data-cost="2" data-req=""
-                        data-x="1350" data-y="1500" data-icon="&#129521;" data-name="PLACE WALL"
+                    <div class="skill-node" id="node-AttackSpeed2" data-weapon="autoBlaster" data-id="AttackSpeed2"
+                        data-cost="2" data-req="AttackSpeed1" data-x="1050" data-y="1400" data-icon="&#9889;&#9889;"
+                        data-name="FAST FIRE II" data-desc="[Auto Blaster] 발사 쿨다운을 더욱 단축합니다;">&#9889;&#9889;</div>
+
+                    <div class="skill-node" id="node-MultiShot1" data-weapon="autoBlaster" data-id="MultiShot1"
+                        data-cost="2" data-req="AttackSpeed1" data-x="1050" data-y="1600" data-icon="&#9802;"
+                        data-name="TWIN SHOT" data-desc="[Auto Blaster] 총알 2발을 동시에 발사합니다;">&#9802;</div>
+
+                    <!-- Charging Bow Skills / Downward Branch -->
+                    <div class="skill-node" id="node-BowSpeed" data-weapon="chargingBow" data-id="BowSpeed"
+                        data-cost="1" data-max-level="5" data-req="WeaponSocket" data-x="1500" data-y="1650"
+                        data-icon="&#128073;" data-name="PROJECTILE SPEED"
+                        data-desc="[Charging Bow] 언제나 탄속이 빨라집니다. (최대 5레벨)">&#128073;</div>
+
+                    <div class="skill-node" id="node-BowCharge" data-weapon="chargingBow" data-id="BowCharge"
+                        data-cost="1" data-max-level="5" data-req="BowSpeed" data-x="1500" data-y="1800"
+                        data-icon="&#9201;" data-name="QUICK CHARGE"
+                        data-desc="[Charging Bow] 풀차지에 필요한 시간이 감소합니다. (최대 5레벨)">&#9201;</div>
+
+                    <div class="skill-node" id="node-BowDoubleShot" data-weapon="chargingBow" data-id="BowDoubleShot"
+                        data-cost="1" data-max-level="1" data-req="BowCharge" data-x="1500" data-y="1950"
+                        data-icon="&#128165;" data-name="DOUBLE SHOT"
+                        data-desc="[Charging Bow] 발사 시 화살이 연속으로 2발 발사됩니다.">&#128165;</div>
+
+                    <!-- Test Blaster Skills / Left Branch -->
+                    <div class="skill-node" id="node-Ultimate1" data-weapon="testBlaster" data-id="Ultimate1"
+                        data-cost="5" data-req="WeaponSocket" data-x="1350" data-y="1500" data-icon="&#127775;"
+                        data-name="ULTIMATE: NOVA" data-desc="[Test Blaster] 타워 위에서 충전 후 클릭하면 폭발!">&#127775;</div>
+
+                    <!-- Global Wall Skills / Right Branch -->
+                    <div class="skill-node" id="node-PlaceWall" data-weapon="global" data-id="PlaceWall" data-cost="2"
+                        data-req="WeaponSocket" data-x="1650" data-y="1500" data-icon="&#129521;" data-name="PLACE WALL"
                         data-desc="'5'키로 벽을 설치합니다;">&#129521;</div>
 
-                    <div class="skill-node" id="node-BounceWall" data-id="BounceWall" data-cost="3" data-req="PlaceWall"
-                        data-x="1200" data-y="1500" data-icon="&#128702;" data-name="BOUNCING WALL"
+                    <div class="skill-node" id="node-BounceWall" data-weapon="global" data-id="BounceWall" data-cost="3"
+                        data-req="PlaceWall" data-x="1800" data-y="1500" data-icon="&#128702;" data-name="BOUNCING WALL"
                         data-desc="방어 구역 안에서 총알이 튕깁니다;">&#128702;</div>
 
-                    <!-- Specialized Walls -->
-                    <div class="skill-node" id="node-AmpWall" data-id="AmpWall" data-cost="3" data-req="BounceWall"
-                        data-x="1050" data-y="1400" data-icon="&#9889;" data-name="AMPLIFIER WALL"
+                    <div class="skill-node" id="node-AmpWall" data-weapon="global" data-id="AmpWall" data-cost="3"
+                        data-req="BounceWall" data-x="1950" data-y="1350" data-icon="&#9889;" data-name="AMPLIFIER WALL"
                         data-desc="통과 시 총알 속도와 데미지를 강화합니다. (키: 5)">&#9889;</div>
 
-                    <div class="skill-node" id="node-RefractWall" data-id="RefractWall" data-cost="4"
-                        data-req="BounceWall" data-x="1050" data-y="1500" data-icon="&#9802;"
+                    <div class="skill-node" id="node-RefractWall" data-weapon="global" data-id="RefractWall"
+                        data-cost="4" data-req="BounceWall" data-x="1950" data-y="1500" data-icon="&#9802;"
                         data-name="REFRACTION WALL" data-desc="튕길 때 총알이 2발로 분열됩니다. (키: 6)">&#9802;</div>
 
-                    <div class="skill-node" id="node-SludgeWall" data-id="SludgeWall" data-cost="3"
-                        data-req="BounceWall" data-x="1050" data-y="1600" data-icon="&#128167;" data-name="SLUDGE WALL"
+                    <div class="skill-node" id="node-SludgeWall" data-weapon="global" data-id="SludgeWall" data-cost="3"
+                        data-req="BounceWall" data-x="1950" data-y="1650" data-icon="&#128167;" data-name="SLUDGE WALL"
                         data-desc="통과하는 적의 이동 속도를 감소시킵니다. (키: 7)">&#128167;</div>
-
-                    <!-- Ultimate -->
-                    <div class="skill-node" id="node-Ultimate1" data-id="Ultimate1" data-cost="5"
-                        data-req="AttackSpeed2" data-x="1800" data-y="1400" data-icon="&#127775;"
-                        data-name="ULTIMATE: NOVA" data-desc="타워 위에서 충전 후 클릭하면 폭발!">&#127775;</div>
                 </div>
             </div>
 
@@ -191,43 +217,45 @@
             <button id="btn-ingame-back" class="neon-button"
                 style="position:absolute;top:20px;right:20px;margin:0;padding:5px 15px;font-size:0.8rem;border-color:#00ffff;color:#00ffff;box-shadow:0 0 5px #00ffff;pointer-events:auto;">&lt;
                 BACK TO MENU</button>
+        </div>
 
-            <!-- QA 디버그 영역 (Draggable) -->
-            <div id="qa-container" style="position:absolute;top:65%;right:20px;z-index:200;pointer-events:none;">
-                <button id="btn-qa-toggle"
-                    style="pointer-events:auto;background:rgba(0,0,0,0.85);border:2px solid #ff6600;color:#ff6600;font-family:'Orbitron',sans-serif;font-size:11px;font-weight:bold;padding:6px 14px;border-radius:3px;cursor:grab;letter-spacing:1px;position:relative;width:100px;float:right;">
-                    &#128295; QA
-                </button>
-                <div id="qa-panel" class="hidden"
-                    style="position:relative;top:5px;background:rgba(10,10,15,0.95);border:2px solid #ff6600;border-radius:4px;padding:12px;display:flex;flex-direction:column;gap:8px;min-width:175px;pointer-events:auto;box-shadow:0 0 20px rgba(255,100,0,0.3);clear:both;">
-                    <div
-                        style="font-family:'Orbitron',sans-serif;font-size:10px;color:#ff6600;letter-spacing:2px;border-bottom:1px solid rgba(255,100,0,0.4);padding-bottom:6px;">
-                        &#128295; QA / DEBUG</div>
-                    <button class="qa-btn" id="qa-wave-clear">&#127919; 웨이브 클리어</button>
-                    <button class="qa-btn" id="qa-kill-all">&#128128; 적 전부 제거</button>
-                    <button class="qa-btn" id="qa-add-xp">&#11088; XP +100</button>
-                    <button class="qa-btn" id="qa-add-score">&#128165; 점수 +1000</button>
-                    <div style="display: flex; gap: 5px; margin-top: 4px; margin-bottom: 2px;">
-                        <select id="qa-monster-type-select"
-                            style="flex: 1; background: #000; color: #ff6600; border: 1px solid rgba(255,100,0,0.5); border-radius: 4px; padding: 4px; font-family: 'Orbitron', sans-serif; font-size: 11px; outline: none; cursor: pointer;">
-                            <option value="red_t1">T1 빨간 몬스터 (HP 1)</option>
-                            <option value="red_t2">T2 빨간 몬스터 (HP 2)</option>
-                            <option value="red_t3">T3 빨간 몬스터 (HP 3)</option>
-                            <option value="red_t4">T4 정예 몬스터 (HP 6)</option>
-                            <option value="golden_goblin" style="color:#ffd700;">황금 고블린</option>
-                        </select>
-                        <button class="qa-btn" id="qa-spawn-selected"
-                            style="flex: 0 0 auto; padding: 4px 8px; margin: 0;">&#128126; 소환</button>
-                    </div>
-                    <div style="display: flex; gap: 5px; margin-top: 4px; margin-bottom: 2px;">
-                        <input type="number" id="qa-wave-input" value="10" min="1" max="100"
-                            style="flex: 1; background: #000; color: #ff6600; border: 1px solid rgba(255,100,0,0.5); border-radius: 4px; padding: 4px; font-family: 'Orbitron', sans-serif; font-size: 11px; outline: none; text-align: center;">
-                        <button class="qa-btn" id="qa-wave-jump" style="flex: 0 0 auto; padding: 4px 8px; margin: 0;">🚀
-                            웨이브 이동</button>
-                    </div>
-                    <button class="qa-btn" id="qa-reset-level"
-                        style="color:#ff3333; border-color:rgba(255,50,50,0.5);">&#11035; 레벨/XP 초기화</button>
+        <!-- QA 디버그 영역 (Draggable, Globally accessible) -->
+        <div id="qa-container" style="position:fixed;top:65%;right:20px;z-index:9999;pointer-events:none;">
+            <button id="btn-qa-toggle"
+                style="pointer-events:auto;background:rgba(0,0,0,0.85);border:2px solid #ff6600;color:#ff6600;font-family:'Orbitron',sans-serif;font-size:11px;font-weight:bold;padding:6px 14px;border-radius:3px;cursor:grab;letter-spacing:1px;position:relative;width:100px;float:right;">
+                &#128295; QA
+            </button>
+            <div id="qa-panel" class="hidden"
+                style="position:relative;top:5px;background:rgba(10,10,15,0.95);border:2px solid #ff6600;border-radius:4px;padding:12px;display:flex;flex-direction:column;gap:8px;min-width:175px;pointer-events:auto;box-shadow:0 0 20px rgba(255,100,0,0.3);clear:both;">
+                <div
+                    style="font-family:'Orbitron',sans-serif;font-size:10px;color:#ff6600;letter-spacing:2px;border-bottom:1px solid rgba(255,100,0,0.4);padding-bottom:6px;">
+                    &#128295; QA / DEBUG</div>
+                <button class="qa-btn" id="qa-wave-clear">&#127919; 웨이브 클리어</button>
+                <button class="qa-btn" id="qa-kill-all">&#128128; 적 전부 제거</button>
+                <button class="qa-btn" id="qa-add-xp">&#11088; XP +100</button>
+                <button class="qa-btn" id="qa-add-score">&#128165; 점수 +1000</button>
+                <button class="qa-btn" id="btn-add-sp" style="color:#00ffff; border-color:rgba(0,255,255,0.5);">&#11088;
+                    SP +100</button>
+                <div style="display: flex; gap: 5px; margin-top: 4px; margin-bottom: 2px;">
+                    <select id="qa-monster-type-select"
+                        style="flex: 1; background: #000; color: #ff6600; border: 1px solid rgba(255,100,0,0.5); border-radius: 4px; padding: 4px; font-family: 'Orbitron', sans-serif; font-size: 11px; outline: none; cursor: pointer;">
+                        <option value="red_t1">T1 빨간 몬스터 (HP 1)</option>
+                        <option value="red_t2">T2 빨간 몬스터 (HP 2)</option>
+                        <option value="red_t3">T3 빨간 몬스터 (HP 3)</option>
+                        <option value="red_t4">T4 정예 몬스터 (HP 6)</option>
+                        <option value="golden_goblin" style="color:#ffd700;">황금 고블린</option>
+                    </select>
+                    <button class="qa-btn" id="qa-spawn-selected"
+                        style="flex: 0 0 auto; padding: 4px 8px; margin: 0;">&#128126; 소환</button>
                 </div>
+                <div style="display: flex; gap: 5px; margin-top: 4px; margin-bottom: 2px;">
+                    <input type="number" id="qa-wave-input" value="10" min="1" max="100"
+                        style="flex: 1; background: #000; color: #ff6600; border: 1px solid rgba(255,100,0,0.5); border-radius: 4px; padding: 4px; font-family: 'Orbitron', sans-serif; font-size: 11px; outline: none; text-align: center;">
+                    <button class="qa-btn" id="qa-wave-jump" style="flex: 0 0 auto; padding: 4px 8px; margin: 0;">🚀
+                        웨이브 이동</button>
+                </div>
+                <button class="qa-btn" id="qa-reset-level"
+                    style="color:#ff3333; border-color:rgba(255,50,50,0.5);">&#11035; 레벨/XP 초기화</button>
             </div>
         </div>
 
@@ -261,21 +289,27 @@
                 <div class="item-slot equipped" data-id="chargingBow"
                     title="Charging Bow: Hold for 3 seconds to charge energy, release to fire a powerful shot."
                     style="cursor: pointer;">
-                    <span style="font-size: 32px;">🏹</span>
-                    <div style="font-size: 10px; margin-top: 5px; font-weight: bold; color: #fff;">CHARGE BOW</div>
+                    <span style="font-size: 32px; pointer-events: none;">🏹</span>
+                    <div
+                        style="font-size: 10px; margin-top: 5px; font-weight: bold; color: #fff; pointer-events: none;">
+                        CHARGE BOW</div>
                 </div>
                 <!-- Auto Blaster -->
                 <div class="item-slot" data-id="autoBlaster"
                     title="Auto Blaster: Automatically fires basic projectiles towards the cursor."
                     style="cursor: pointer;">
-                    <span style="font-size: 32px;">🔫</span>
-                    <div style="font-size: 10px; margin-top: 5px; font-weight: bold; color: #fff;">AUTO BLASTER</div>
+                    <span style="font-size: 32px; pointer-events: none;">🔫</span>
+                    <div
+                        style="font-size: 10px; margin-top: 5px; font-weight: bold; color: #fff; pointer-events: none;">
+                        AUTO BLASTER</div>
                 </div>
                 <!-- Test Fast Blaster -->
                 <div class="item-slot" data-id="testBlaster"
                     title="Test Blaster: Super fast auto-fire for testing purposes." style="cursor: pointer;">
-                    <span style="font-size: 32px;">⚡</span>
-                    <div style="font-size: 10px; margin-top: 5px; font-weight: bold; color: #fff;">TEST BLASTER</div>
+                    <span style="font-size: 32px; pointer-events: none;">⚡</span>
+                    <div
+                        style="font-size: 10px; margin-top: 5px; font-weight: bold; color: #fff; pointer-events: none;">
+                        TEST BLASTER</div>
                 </div>
             </div>
             <div class="panel-buttons">

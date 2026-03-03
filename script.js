@@ -2,13 +2,29 @@
 let playerLevel = parseInt(localStorage.getItem('nodebuster_level')) || 1;
 let playerXP = parseInt(localStorage.getItem('nodebuster_xp')) || 0;
 let spentSP = parseInt(localStorage.getItem('nodebuster_spentSP')) || 0;
-let unlockedSkills = JSON.parse(localStorage.getItem('nodebuster_skills')) || [];
+let weaponSkills = JSON.parse(localStorage.getItem('nodebuster_weapon_skills')) || null;
+
+if (!weaponSkills) {
+    let oldSkills = JSON.parse(localStorage.getItem('nodebuster_skills'));
+    weaponSkills = {
+        'autoBlaster': Array.isArray(oldSkills) ? oldSkills : [],
+        'chargingBow': [],
+        'testBlaster': [],
+        'global': []
+    };
+} else {
+    // Ensure nested objects
+    if (!weaponSkills.autoBlaster) weaponSkills.autoBlaster = [];
+    if (!weaponSkills.chargingBow) weaponSkills.chargingBow = [];
+    if (!weaponSkills.testBlaster) weaponSkills.testBlaster = [];
+    if (!weaponSkills.global) weaponSkills.global = [];
+}
 
 function saveProgress() {
     localStorage.setItem('nodebuster_level', playerLevel);
     localStorage.setItem('nodebuster_xp', playerXP);
     localStorage.setItem('nodebuster_spentSP', spentSP);
-    localStorage.setItem('nodebuster_skills', JSON.stringify(unlockedSkills));
+    localStorage.setItem('nodebuster_weapon_skills', JSON.stringify(weaponSkills));
 }
 
 function getRequiredXP(level) {
@@ -61,7 +77,17 @@ function getAvailableSP() {
 }
 
 function hasSkill(id) {
-    return unlockedSkills.includes(id);
+    if (id === 'WeaponSocket') return true;
+    if (weaponSkills['global'] && weaponSkills['global'].includes(id)) return true;
+    if (weaponSkills[equippedWeapon] && weaponSkills[equippedWeapon].includes(id)) return true;
+    return false;
+}
+
+function getSkillLevel(id) {
+    let count = 0;
+    if (weaponSkills['global']) count += weaponSkills['global'].filter(s => s === id).length;
+    if (weaponSkills[equippedWeapon]) count += weaponSkills[equippedWeapon].filter(s => s === id).length;
+    return count;
 }
 
 function getFireRate() {
@@ -90,28 +116,47 @@ const WEAPONS = {
             isCharging = false;
             let fireAngle = angleToMouse + Math.PI;
 
-            if (chargeDuration >= 3000) {
-                // Full charge (3 seconds)
-                for (let i = 0; i < count; i++) {
-                    let spread = (i - (count - 1) / 2) * 0.15;
-                    let finalAngle = fireAngle + spread;
-                    bullets.push({
-                        x: tower.x, y: tower.y,
-                        vx: Math.cos(finalAngle) * 100,
-                        vy: Math.sin(finalAngle) * 100,
-                        radius: 8, damage: 5, color: '#00ffee'
-                    });
+            // Skill: BowSpeed (+50 speed per level)
+            let speedLvl = getSkillLevel('BowSpeed');
+            let bulletSpeed = 100 + (speedLvl * 60);
 
-                    // Laser Trail Effect (Visuals)
-                    for (let d = 0; d < 50; d++) {
-                        particles.push({
-                            x: tower.x + Math.cos(finalAngle) * d * 20,
-                            y: tower.y + Math.sin(finalAngle) * d * 20,
-                            vx: 0, vy: 0,
-                            life: 0.5, size: 4, color: '#00ffee', type: 'flash'
-                        });
-                    }
+            // Skill: BowCharge (-500ms charge time per level)
+            let chargeLvl = getSkillLevel('BowCharge');
+            let reqChargeTime = 3000 - (chargeLvl * 500); // Level 0 -> 3s, Level 5 -> 0.5s
+
+            // Skill: BowDoubleShot (Fires one extra shot)
+            let doubleShot = hasSkill('BowDoubleShot');
+
+            if (chargeDuration >= reqChargeTime) {
+                // Full charge
+                let finalAngle = fireAngle;
+                bullets.push({
+                    x: tower.x, y: tower.y,
+                    vx: Math.cos(finalAngle) * bulletSpeed,
+                    vy: Math.sin(finalAngle) * bulletSpeed,
+                    radius: 8, damage: 5, color: '#00ffee',
+                    isChargingBow: true // Tag for later logic
+                });
+
+                // Laser Trail Effect (Visuals)
+                for (let d = 0; d < 50; d++) {
+                    particles.push({
+                        x: tower.x + Math.cos(finalAngle) * d * 20,
+                        y: tower.y + Math.sin(finalAngle) * d * 20,
+                        vx: 0, vy: 0,
+                        life: 0.5, size: 4, color: '#00ffee', type: 'flash'
+                    });
                 }
+
+                // If Double Shot is unlocked, queue the second shot
+                if (doubleShot) {
+                    tower.bowDelayedShot = {
+                        speed: bulletSpeed,
+                        angle: finalAngle,
+                        timer: 150 // 0.15s delay
+                    };
+                }
+
                 tower.pulse = 2.0;
 
                 // Knockback Recoil effect (Push tower in opposite direction of fire)
@@ -119,7 +164,7 @@ const WEAPONS = {
                 this.recoilOffsetY = Math.sin(angleToMouse) * 20;
 
             } else {
-                // Fails to fire if not fully charged for 3 seconds
+                // Fails to fire if not fully charged
                 tower.pulse = 1.2;
             }
         },
@@ -130,11 +175,42 @@ const WEAPONS = {
                 this.recoilOffsetY -= this.recoilOffsetY * 10 * dt;
             }
 
+            // Handle delayed double shot
+            if (tower.bowDelayedShot) {
+                tower.bowDelayedShot.timer -= dt * 1000;
+                if (tower.bowDelayedShot.timer <= 0) {
+                    let d = tower.bowDelayedShot;
+                    bullets.push({
+                        x: tower.x, y: tower.y,
+                        vx: Math.cos(d.angle) * d.speed,
+                        vy: Math.sin(d.angle) * d.speed,
+                        radius: 8, damage: 5, color: '#00ffee',
+                        isChargingBow: true
+                    });
+
+                    for (let n = 0; n < 50; n++) {
+                        particles.push({
+                            x: tower.x + Math.cos(d.angle) * n * 20,
+                            y: tower.y + Math.sin(d.angle) * n * 20,
+                            vx: 0, vy: 0,
+                            life: 0.5, size: 4, color: '#00ffee', type: 'flash'
+                        });
+                    }
+                    tower.pulse = 1.5;
+                    this.recoilOffsetX += Math.cos(d.angle + Math.PI) * 10;
+                    this.recoilOffsetY += Math.sin(d.angle + Math.PI) * 10;
+
+                    tower.bowDelayedShot = null;
+                }
+            }
+
             if (isCharging) {
                 let duration = performance.now() - chargeStartTime;
-                currentChargeRatio = Math.min(1, duration / 3000);
+                let chargeLvl = getSkillLevel('BowCharge');
+                let reqChargeTime = 3000 - (chargeLvl * 500);
+                currentChargeRatio = Math.min(1, duration / reqChargeTime);
 
-                // 1. Particle Explosion at exactly 3 seconds (Reduced)
+                // 1. Particle Explosion at exact full charge (Reduced)
                 if (currentChargeRatio >= 1 && !this.hasExploded) {
                     this.hasExploded = true;
                     tower.pulse = 2.0; // Reduced burst size
@@ -343,10 +419,10 @@ window.addEventListener('mousemove', e => {
 window.addEventListener('mousedown', e => {
     // Check if the click is inside the skill tree viewport and we're currently showing the skill panel
     if (gameState === 'lobby' && !skillPanel.classList.contains('hidden')) {
-        // Prevent panning if we clicked on a UI button (e.g. Back, Add SP, etc inside the menu)
+        // Prevent panning if we clicked on a UI button (e.g. Back, Add SP, etc inside the menu) or QA panel
         // For simplicity, we just enable it generally since the viewport covers most of the area.
         const targetClassList = e.target.classList;
-        if (!targetClassList.contains('skill-panel-btn') && !targetClassList.contains('neon-button') && !targetClassList.contains('skill-node')) {
+        if (!e.target.closest('#qa-container') && !targetClassList.contains('skill-panel-btn') && !targetClassList.contains('neon-button') && !targetClassList.contains('skill-node')) {
             isPanning = true;
             startPanX = e.clientX - skillTreeX;
             startPanY = e.clientY - skillTreeY;
@@ -393,8 +469,13 @@ function updateGaugesUI() {
         else seg.classList.remove('active');
     });
 
+    let hpLvl = getSkillLevel('HPUp');
+    let maxEnemies = 10 + (hpLvl * 5); // Base 10 + 5 per level (max 35)
+    let fillRatio = enemies.length / maxEnemies;
+    let fillSegments = Math.ceil(fillRatio * dangerSegments.length);
+
     dangerSegments.forEach((seg, i) => {
-        if (i < enemies.length) seg.classList.add('active');
+        if (i < fillSegments) seg.classList.add('active');
         else seg.classList.remove('active');
     });
 }
@@ -464,6 +545,7 @@ let isDraggingQA = false;
 let qaStartX, qaStartY, qaInitialLeft, qaInitialTop;
 
 qaBtn.addEventListener('mousedown', (e) => {
+    e.stopPropagation();
     isDraggingQA = false;
     qaStartX = e.clientX;
     qaStartY = e.clientY;
@@ -598,11 +680,19 @@ document.getElementById('qa-reset-level').addEventListener('click', () => {
 
 document.getElementById('btn-reset-skills').addEventListener('click', () => {
     if (confirm("Reset skills?")) {
-        unlockedSkills = [];
+        weaponSkills = {
+            'autoBlaster': [],
+            'chargingBow': [],
+            'testBlaster': [],
+            'global': []
+        };
         spentSP = 0;
         saveProgress();
         refreshSkillNodes();
         updateHUD();
+        // UI 갱신 (스킬트리 화면의 SP 수치 동기화)
+        const spLabel = document.getElementById('skill-tree-sp');
+        if (spLabel) spLabel.textContent = `SP: ${getAvailableSP()}`;
     }
 });
 
@@ -619,11 +709,20 @@ document.getElementById('btn-add-sp').addEventListener('click', () => {
 document.querySelectorAll('.skill-node').forEach(node => {
     node.addEventListener('click', () => {
         const id = node.getAttribute('data-id');
+        if (!id || id === 'weaponSocket') return; // Ignore socket clicks
+
         const cost = parseInt(node.getAttribute('data-cost'));
         const req = node.getAttribute('data-req');
-        if (hasSkill(id)) return;
+        const weaponType = node.getAttribute('data-weapon');
+
+        const maxLevel = parseInt(node.getAttribute('data-max-level')) || 1;
+        const currentLevel = getSkillLevel(id);
+
+        if (currentLevel >= maxLevel) return;
         if (getAvailableSP() >= cost && (!req || hasSkill(req))) {
-            unlockedSkills.push(id);
+            let group = weaponType === 'global' ? 'global' : equippedWeapon;
+            if (!weaponSkills[group]) weaponSkills[group] = [];
+            weaponSkills[group].push(id);
             spentSP += cost;
             saveProgress();
             refreshSkillNodes();
@@ -638,13 +737,14 @@ document.querySelectorAll('.skill-node').forEach(node => {
         const icon = node.getAttribute('data-icon') || '?';
         const cost = parseInt(node.getAttribute('data-cost')) || 1;
         const id = node.getAttribute('data-id');
-        const unlocked = hasSkill(id);
         const sp = getAvailableSP();
+        const maxLevel = parseInt(node.getAttribute('data-max-level')) || 1;
+        const currentLevel = getSkillLevel(id);
 
         document.getElementById('sk-tip-icon').textContent = icon;
         document.getElementById('sk-tip-name').textContent = name;
         document.getElementById('sk-tip-desc').textContent = desc;
-        document.getElementById('sk-tip-level').textContent = unlocked ? 'Lv. 1 / 1 ✔' : `Lv. 0 / 1`;
+        document.getElementById('sk-tip-level').textContent = `Lv. ${currentLevel} / ${maxLevel}` + (currentLevel >= maxLevel ? ' ✔' : '');
 
         const canAfford = sp >= cost;
         const costBar = document.getElementById('sk-tip-cost-bar');
@@ -677,29 +777,86 @@ document.querySelectorAll('.skill-node').forEach(node => {
 });
 
 function refreshSkillNodes() {
+    // 1. 소켓 업데이트 (무기 장착 상태 표시)
+    const socketIcon = document.getElementById('socket-icon');
+    const socketName = document.getElementById('socket-name');
+    if (socketIcon && socketName) {
+        if (equippedWeapon && WEAPONS[equippedWeapon]) {
+            let e = { 'chargingBow': '🏹', 'autoBlaster': '🔫', 'testBlaster': '⚡' }[equippedWeapon] || '⚔️';
+            socketIcon.textContent = e;
+            socketIcon.style.opacity = '1';
+            socketIcon.style.filter = 'none';
+            socketName.textContent = WEAPONS[equippedWeapon].name.toUpperCase();
+        } else {
+            socketIcon.textContent = '?';
+            socketIcon.style.opacity = '0.5';
+            socketIcon.style.filter = 'grayscale(100%)';
+            socketName.textContent = 'NO WEAPON';
+        }
+    }
+
     document.querySelectorAll('.skill-node').forEach(node => {
+        const weaponType = node.getAttribute('data-weapon');
+
+        // 필터링: 무기 소켓 전용 스킬이 아니면 숨김
+        if (weaponType && weaponType !== 'global' && weaponType !== equippedWeapon) {
+            node.style.display = 'none';
+            return;
+        } else {
+            node.style.display = 'flex';
+        }
+
         const id = node.getAttribute('data-id');
         const x = node.getAttribute('data-x');
         const y = node.getAttribute('data-y');
         node.style.left = x + 'px';
         node.style.top = y + 'px';
 
-        // CSS 충돌이 없으므로 자바스크립트에서 명시적으로 아이콘 텍스트 주입
-        const icon = node.getAttribute('data-icon');
-        if (icon && node.innerHTML !== icon) {
-            node.innerHTML = icon;
+        // CSS 충돌이 없으므로 자바스크립트에서 명시적으로 아이콘 텍스트 주입 및 레벨 뱃지 표시
+        const icon = node.getAttribute('data-icon') || '?';
+        const maxLevel = parseInt(node.getAttribute('data-max-level')) || 1;
+        const currentLevel = getSkillLevel(id);
+
+        let nodeInner = icon;
+
+        // 뱃지 스타일 정의
+        const badgeBaseStyle = "position:absolute;bottom:-8px;right:-12px;font-size:10px;padding:2px 4px;border-radius:4px;font-weight:bold;font-family:'Orbitron',sans-serif;pointer-events:none;";
+
+        if (maxLevel > 1) {
+            if (currentLevel >= maxLevel) {
+                nodeInner += `<div style="${badgeBaseStyle}background:rgba(0,0,0,0.8);border:1px solid #0f0;color:#0f0;">MAX</div>`;
+            } else if (currentLevel > 0) {
+                nodeInner += `<div style="${badgeBaseStyle}background:rgba(0,0,0,0.8);border:1px solid #0ff;color:#0ff;">${currentLevel}/${maxLevel}</div>`;
+            } else {
+                nodeInner += `<div style="${badgeBaseStyle}background:rgba(0,0,0,0.8);border:1px solid #555;color:#aaa;">0/${maxLevel}</div>`;
+            }
+        } else {
+            // 단일 레벨 스킬 (max = 1)
+            if (currentLevel >= maxLevel) {
+                nodeInner += `<div style="${badgeBaseStyle}background:rgba(0,0,0,0.8);border:1px solid #0f0;color:#0f0;">✔</div>`;
+            } else {
+                nodeInner += `<div style="${badgeBaseStyle}background:rgba(0,0,0,0.8);border:1px solid #555;color:#aaa;">0/1</div>`;
+            }
+        }
+
+        if (node.innerHTML !== nodeInner) {
+            node.innerHTML = nodeInner;
         }
 
         // Add proper z-index inline to ensure visibility
         node.style.zIndex = '50';
 
         node.classList.remove('unlocked', 'available', 'locked');
-        if (hasSkill(id)) node.classList.add('unlocked');
+
+        if (currentLevel >= maxLevel) node.classList.add('unlocked');
         else {
             const cost = parseInt(node.getAttribute('data-cost'));
             const req = node.getAttribute('data-req');
             if (getAvailableSP() >= cost && (!req || hasSkill(req))) node.classList.add('available');
-            else node.classList.add('locked');
+            else {
+                if (currentLevel > 0) node.classList.add('available'); // Max 도달은 아니지만 이미 하나라도 찍은 경우 업그레이드 가능 표시
+                else node.classList.add('locked');
+            }
         }
     });
     drawSkillConnections();
@@ -713,11 +870,13 @@ function updateHUD() {
     const sp = getAvailableSP();
     const statValSp = document.getElementById('stat-val-sp');
     if (statValSp) statValSp.textContent = sp;
-    // HP 바 (플레이어 레벨 기반)
+    // HP 바 (허용 최대 적 수치 기반)
     const statValHp = document.getElementById('stat-val-hp');
     const statBarHp = document.getElementById('stat-bar-hp');
-    if (statValHp) statValHp.textContent = playerLevel;
-    if (statBarHp) statBarHp.style.width = Math.min(100, (playerLevel / 100) * 100) + '%';
+    let hpLvl = getSkillLevel('HPUp');
+    let maxEnemies = 10 + (hpLvl * 5); // Base 10 + (0~5 * 5) = max 35
+    if (statValHp) statValHp.textContent = maxEnemies;
+    if (statBarHp) statBarHp.style.width = Math.min(100, (maxEnemies / 35) * 100) + '%';
     // SP 바 (사용한 SP 기반)
     const statValMp = document.getElementById('stat-val-mp');
     const statBarMp = document.getElementById('stat-bar-mp');
@@ -732,16 +891,26 @@ function updateSkillTreeTransform() {
 function drawSkillConnections() {
     skillSvg.innerHTML = '';
     document.querySelectorAll('.skill-node').forEach(node => {
+        if (node.style.display === 'none') return; // 안보이는 노드는 선 안그림
+
         const reqId = node.getAttribute('data-req');
+        const weaponType = node.getAttribute('data-weapon');
+        if (weaponType && weaponType !== 'global' && weaponType !== equippedWeapon) return;
+
         if (reqId) {
             const parent = document.getElementById(`node-${reqId}`);
-            if (parent) {
+            if (parent && parent.style.display !== 'none') {
                 const line = document.createElementNS('http://www.w3.org/2000/svg', 'line');
                 line.setAttribute('x1', node.getAttribute('data-x'));
                 line.setAttribute('y1', node.getAttribute('data-y'));
                 line.setAttribute('x2', parent.getAttribute('data-x'));
                 line.setAttribute('y2', parent.getAttribute('data-y'));
-                if (hasSkill(reqId)) line.classList.add('active');
+
+                let isReqMet = false;
+                if (reqId === 'WeaponSocket') isReqMet = true; // 소켓 선은 항상 활성화 가능
+                else isReqMet = hasSkill(reqId);
+
+                if (isReqMet) line.classList.add('active');
                 skillSvg.appendChild(line);
             }
         }
@@ -954,9 +1123,11 @@ function gameLoop(timestamp) {
         console.log(`Enemy spawned at: ${Math.round(x)}, ${Math.round(y)}, type: ${selectedEnemy.type}`);
         nextSpawnTime = timestamp + config.interval;
 
-        // Game Over Condition: 10 or more enemies
-        if (enemies.length >= 10) {
-            gameOver(`GAME OVER! Too many nodes (10+) survived.`);
+        // Game Over Condition: Dynamic Max Enemies based on HPUp skill
+        let hpLvl = getSkillLevel('HPUp');
+        let maxEnemies = 10 + (hpLvl * 5); // 10, 15, 20, 25, 30, 35
+        if (enemies.length >= maxEnemies) {
+            gameOver(`GAME OVER! Too many nodes (${maxEnemies}+) survived.`);
             return;
         }
     }
@@ -1412,16 +1583,15 @@ document.querySelectorAll('.item-slot').forEach(slot => {
 
     // Equip on click
     slot.addEventListener('click', () => {
-        // Remove currently equipped class from all
         document.querySelectorAll('.item-slot').forEach(s => s.classList.remove('equipped'));
-
-        // Equip this one
         slot.classList.add('equipped');
         equippedWeapon = slot.getAttribute('data-id');
 
-        // Reset attack states to avoid bugs when switching
         if (WEAPONS[equippedWeapon] && WEAPONS[equippedWeapon].onEquip) {
             WEAPONS[equippedWeapon].onEquip();
         }
+        refreshSkillNodes();
     });
 });
+
+// End of file
