@@ -244,19 +244,71 @@ canvas {
     transition: all 0.3s ease;
 }
 
-/* Wave Gauge Specifics (Cyan) */
-#wave-gauge .segment.active {
-    background: #00ffff;
-    border-color: #fff;
-    box-shadow: 0 0 15px #00ffff, 0 0 5px #fff;
+/* Wave Gauge Specifics (Cyan Original) */
+#wave-gauge.continuous-gauge {
+    background: rgba(0, 15, 30, 0.8) !important;
+    border: 1px solid rgba(0, 255, 255, 0.5) !important;
 }
 
-/* Danger Gauge Specifics (Red) */
-#danger-gauge .segment.active {
-    background: #ff003c;
-    border-color: #fff;
-    box-shadow: 0 0 15px #ff003c, 0 0 5px #fff;
-    animation: danger-pulse 1s infinite;
+.wave-fill-color {
+    background: #00ffff !important;
+    box-shadow: 0 0 12px #00ffff, inset 0 0 5px #fff !important;
+}
+
+/* Continuous Gauge (Common Base) */
+.continuous-gauge {
+    display: block !important;
+    width: 200px;
+    height: 18px;
+    padding: 0 !important;
+    position: relative;
+    border-radius: 4px;
+    overflow: hidden;
+    background: rgba(0, 0, 0, 0.5) !important;
+    border: 1px solid rgba(255, 255, 255, 0.1) !important;
+}
+
+/* Danger Gauge Specific Container (Red) */
+#danger-gauge.continuous-gauge {
+    background: rgba(30, 0, 10, 0.8) !important;
+    border: 1px solid rgba(255, 0, 60, 0.5) !important;
+}
+
+.gauge-fill {
+    height: 100%;
+    width: 0%;
+    background: linear-gradient(90deg, #ff003c, #ff4400);
+    border-radius: 2px;
+    transition: width 0.3s ease, background-color 0.3s ease;
+    box-shadow: 0 0 8px #ff003c;
+}
+
+.gauge-text {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    font-family: 'Orbitron', sans-serif;
+    font-size: 11px;
+    font-weight: bold;
+    color: #ffffff;
+    text-shadow: 1px 1px 2px #000, 0 0 8px rgba(0, 0, 0, 0.8);
+    pointer-events: none;
+    letter-spacing: 1px;
+    z-index: 2;
+    white-space: nowrap;
+}
+
+/* Warning states */
+#danger-gauge.danger-warning .gauge-fill {
+    background: #ff0000;
+    box-shadow: 0 0 15px #ff0000;
+    animation: danger-pulse 0.8s infinite;
+}
+
+#danger-gauge.danger-warning .gauge-text {
+    color: #ffcccc;
+    text-shadow: 0 0 10px #ff0000, 1px 1px 2px #000;
 }
 
 @keyframes danger-pulse {
@@ -828,6 +880,7 @@ canvas {
 #item-grid::-webkit-scrollbar-thumb:hover {
     background: #444;
 }
+
 /* Weapon Socket Styles */
 #node-WeaponSocket {
     position: absolute;
@@ -857,6 +910,5 @@ canvas {
 #node-WeaponSocket .socket-icon {
     font-size: 36px;
     pointer-events: none;
-    text-shadow: 0 0 10px rgba(0,255,255,0.5);
+    text-shadow: 0 0 10px rgba(0, 255, 255, 0.5);
 }
-

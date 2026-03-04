@@ -14,6 +14,7 @@
         <div id="hud-level">LEVEL 01</div>
         <div id="hud-xp">XP: 0 / 50</div>
         <div id="hud-sp">SP: 0</div>
+        <div id="hud-shards" style="color:#e066ff;">&#10022; 0</div>
     </div>
 
     <!-- Main Game Canvas -->
@@ -30,7 +31,13 @@
             <h1 class="neon-title">NODEBUSTER</h1>
             <p class="subtitle">SPECIAL WALLS EDITION</p>
             <button id="btn-start" class="neon-button">START GAME</button>
-            <button id="btn-skill-tree" class="neon-button secondary">SKILL TREE</button>
+            <button id="btn-mine" class="neon-button warning"
+                style="margin-top:10px; border-color:#8a2be2; color:#8a2be2; text-shadow: 0 0 5px #8a2be2;">ENTER CORE
+                MINE</button>
+            <button id="btn-test-map" class="neon-button warning"
+                style="margin-top:10px; border-color:#ffcc00; color:#ffcc00; text-shadow: 0 0 5px #ffcc00;">TRY TEST
+                MAP</button>
+            <button id="btn-skill-tree" class="neon-button secondary" style="margin-top:10px;">SKILL TREE</button>
         </div>
 
         <!-- Skill Tree Panel (RPG Style) -->
@@ -169,6 +176,8 @@
         <!-- In-Game Score overlay -->
         <div id="ingame-hud" class="hidden">
             <div id="score-text">SCORE: 0</div>
+            <div id="gold-text"
+                style="color: #ffd700; font-size: 1.2rem; margin-top: 5px; text-shadow: 0 0 5px #ffaa00;">GOLD: 0</div>
             <div id="wave-text">WAVE: 1</div>
 
             <!-- 좌측 레벨/경험치 패널 -->
@@ -184,32 +193,16 @@
             <div id="gauges-hud">
                 <div class="gauge-wrapper">
                     <div class="gauge-label">WAVE PROGRESS (KILLS)</div>
-                    <div id="wave-gauge" class="gauge">
-                        <div class="segment"></div>
-                        <div class="segment"></div>
-                        <div class="segment"></div>
-                        <div class="segment"></div>
-                        <div class="segment"></div>
-                        <div class="segment"></div>
-                        <div class="segment"></div>
-                        <div class="segment"></div>
-                        <div class="segment"></div>
-                        <div class="segment"></div>
+                    <div id="wave-gauge" class="gauge continuous-gauge">
+                        <div id="wave-fill" class="gauge-fill wave-fill-color"></div>
+                        <span id="wave-text-gauge" class="gauge-text">0 / 10</span>
                     </div>
                 </div>
                 <div class="gauge-wrapper">
                     <div class="gauge-label">DEFEAT RISK (NODES)</div>
-                    <div id="danger-gauge" class="gauge">
-                        <div class="segment"></div>
-                        <div class="segment"></div>
-                        <div class="segment"></div>
-                        <div class="segment"></div>
-                        <div class="segment"></div>
-                        <div class="segment"></div>
-                        <div class="segment"></div>
-                        <div class="segment"></div>
-                        <div class="segment"></div>
-                        <div class="segment"></div>
+                    <div id="danger-gauge" class="gauge continuous-gauge">
+                        <div id="danger-fill" class="gauge-fill"></div>
+                        <span id="danger-text" class="gauge-text">0 / 10</span>
                     </div>
                 </div>
             </div>
@@ -220,12 +213,12 @@
         </div>
 
         <!-- QA 디버그 영역 (Draggable, Globally accessible) -->
-        <div id="qa-container" style="position:fixed;top:65%;right:20px;z-index:9999;pointer-events:none;">
+        <div id="qa-container" style="position:fixed;top:15%;right:20px;z-index:9999;pointer-events:none;">
             <button id="btn-qa-toggle"
                 style="pointer-events:auto;background:rgba(0,0,0,0.85);border:2px solid #ff6600;color:#ff6600;font-family:'Orbitron',sans-serif;font-size:11px;font-weight:bold;padding:6px 14px;border-radius:3px;cursor:grab;letter-spacing:1px;position:relative;width:100px;float:right;">
                 &#128295; QA
             </button>
-            <div id="qa-panel" class="hidden"
+            <div id="qa-panel"
                 style="position:relative;top:5px;background:rgba(10,10,15,0.95);border:2px solid #ff6600;border-radius:4px;padding:12px;display:flex;flex-direction:column;gap:8px;min-width:175px;pointer-events:auto;box-shadow:0 0 20px rgba(255,100,0,0.3);clear:both;">
                 <div
                     style="font-family:'Orbitron',sans-serif;font-size:10px;color:#ff6600;letter-spacing:2px;border-bottom:1px solid rgba(255,100,0,0.4);padding-bottom:6px;">
@@ -239,11 +232,49 @@
                 <div style="display: flex; gap: 5px; margin-top: 4px; margin-bottom: 2px;">
                     <select id="qa-monster-type-select"
                         style="flex: 1; background: #000; color: #ff6600; border: 1px solid rgba(255,100,0,0.5); border-radius: 4px; padding: 4px; font-family: 'Orbitron', sans-serif; font-size: 11px; outline: none; cursor: pointer;">
-                        <option value="red_t1">T1 빨간 몬스터 (HP 1)</option>
-                        <option value="red_t2">T2 빨간 몬스터 (HP 2)</option>
-                        <option value="red_t3">T3 빨간 몬스터 (HP 3)</option>
-                        <option value="red_t4">T4 정예 몬스터 (HP 6)</option>
-                        <option value="golden_goblin" style="color:#ffd700;">황금 고블린</option>
+                        <optgroup label="=== Basic Enemies ===">
+                            <option value="red_t1">T1 빨간 몬스터 (HP 1)</option>
+                            <option value="red_t2">T2 빨간 몬스터 (HP 2)</option>
+                            <option value="red_t3">T3 빨간 몬스터 (HP 3)</option>
+                            <option value="red_t4">T4 정예 몬스터 (HP 6)</option>
+                            <option value="golden_goblin" style="color:#ffd700;">황금 고블린</option>
+                        </optgroup>
+
+                        <optgroup label="=== Special Anomalies ===">
+                            <option value="splitter" style="color:#ffb6c1;">스플리터 (세포분열)</option>
+                            <option value="blinker" style="color:#a89f91;">블링커 (순간이동)</option>
+                            <option value="tanker" style="color:#4169e1;">탱커 (전방방패)</option>
+                            <option value="summoner" style="color:#9370db;">서머너 (미니언소환)</option>
+                            <option value="zigzagger" style="color:#00fa9a;">지그재거 (교란이동)</option>
+                            <option value="parasite" style="color:#32cd32;">패러사이트 (기생서포터)</option>
+                            <option value="phantom" style="color:#dcdcdc;">팬텀 (위상이동)</option>
+                            <option value="magnetizer" style="color:#4682b4;">마그네타이저 (자석인력)</option>
+                            <option value="bomber" style="color:#ff4500;">봄버 (자폭병기)</option>
+                            <option value="chameleon" style="color:#ffffff;">카멜레온 (투명 탐지)</option>
+                            <option value="anchor" style="color:#696969;">차원 닻 (투사체 감속)</option>
+                        </optgroup>
+
+                        <optgroup label="=== Incubators ===">
+                            <option value="incubator_t1" style="color:#a0522d;">인큐베이터 Lv1 (3분열)</option>
+                            <option value="incubator_t2" style="color:#a0522d;">인큐베이터 Lv2 (5분열)</option>
+                            <option value="incubator_t3" style="color:#a0522d;">인큐베이터 Lv3 (7분열)</option>
+                        </optgroup>
+
+                        <optgroup label="=== Meteorites (Jackpots) ===">
+                            <option value="meteorite_nova" style="color:#ff00ff;">운석 (노바 폭발)</option>
+                            <option value="meteorite_blackhole" style="color:#8a2be2;">운석 (특이점 블랙홀)</option>
+                            <option value="meteorite_treasure" style="color:#ffd700;">운석 (황금 마차)</option>
+                        </optgroup>
+
+                        <optgroup label="=== Boss Encounters ===">
+                            <option value="boss_krawl" style="color:#ff4455; font-weight:bold;">💀 보스: 제 1군주 크롤</option>
+                            <option value="boss_mother_hive" style="color:#9370db; font-weight:bold;">💀 보스: 제 2군주 마더
+                                하이브</option>
+                            <option value="boss_zenith" style="color:#4682b4; font-weight:bold;">💀 보스: 제 3군주 제니스
+                            </option>
+                            <option value="boss_labyrinth" style="color:#ffd700; font-weight:bold;">💀 보스: 제 4군주 라비린스 코어
+                            </option>
+                        </optgroup>
                     </select>
                     <button class="qa-btn" id="qa-spawn-selected"
                         style="flex: 0 0 auto; padding: 4px 8px; margin: 0;">&#128126; 소환</button>
@@ -293,6 +324,15 @@
                     <div
                         style="font-size: 10px; margin-top: 5px; font-weight: bold; color: #fff; pointer-events: none;">
                         CHARGE BOW</div>
+                </div>
+                <!-- Quick Bow -->
+                <div class="item-slot" data-id="quickBow"
+                    title="Quick Bow: Release immediately to fire a slow shot, or charge to increase projectile speed."
+                    style="cursor: pointer;">
+                    <span style="font-size: 32px; pointer-events: none;">⚡</span>
+                    <div
+                        style="font-size: 10px; margin-top: 5px; font-weight: bold; color: #fff; pointer-events: none;">
+                        QUICK BOW</div>
                 </div>
                 <!-- Auto Blaster -->
                 <div class="item-slot" data-id="autoBlaster"

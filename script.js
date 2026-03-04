@@ -2,6 +2,8 @@
 let playerLevel = parseInt(localStorage.getItem('nodebuster_level')) || 1;
 let playerXP = parseInt(localStorage.getItem('nodebuster_xp')) || 0;
 let spentSP = parseInt(localStorage.getItem('nodebuster_spentSP')) || 0;
+let playerGold = parseInt(localStorage.getItem('nodebuster_gold')) || 0;
+let playerEternityShards = parseInt(localStorage.getItem('nodebuster_shards')) || 0;
 let weaponSkills = JSON.parse(localStorage.getItem('nodebuster_weapon_skills')) || null;
 
 if (!weaponSkills) {
@@ -24,6 +26,8 @@ function saveProgress() {
     localStorage.setItem('nodebuster_level', playerLevel);
     localStorage.setItem('nodebuster_xp', playerXP);
     localStorage.setItem('nodebuster_spentSP', spentSP);
+    localStorage.setItem('nodebuster_gold', playerGold);
+    localStorage.setItem('nodebuster_shards', playerEternityShards);
     localStorage.setItem('nodebuster_weapon_skills', JSON.stringify(weaponSkills));
 }
 
@@ -62,14 +66,26 @@ function addXP(amount) {
 
 function updateIngameLevelUI() {
     const req = getRequiredXP(playerLevel);
-    const el = document.getElementById('ingame-level');
-    const xpEl = document.getElementById('ingame-xp');
-    const xpReqEl = document.getElementById('ingame-xp-req');
-    const xpBar = document.getElementById('ingame-xp-bar');
-    if (el) el.textContent = playerLevel;
-    if (xpEl) xpEl.textContent = playerXP;
-    if (xpReqEl) xpReqEl.textContent = req;
-    if (xpBar) xpBar.style.width = Math.min(100, (playerXP / req) * 100) + '%';
+    const el = document.getElementById('hud-level');
+    const xpEl = document.getElementById('hud-xp');
+    const spEl = document.getElementById('hud-sp');
+    const shardsEl = document.getElementById('hud-shards');
+
+    // Legacy mapping support for fallback
+    const legacyEl = document.getElementById('ingame-level');
+    const legacyXpEl = document.getElementById('ingame-xp');
+    const legacyXpReqEl = document.getElementById('ingame-xp-req');
+    const legacyXpBar = document.getElementById('ingame-xp-bar');
+
+    if (el) el.textContent = `LEVEL ${playerLevel.toString().padStart(2, '0')}`;
+    if (xpEl) xpEl.textContent = `XP: ${playerXP} / ${req}`;
+    if (spEl) spEl.textContent = `SP: ${getAvailableSP()}`;
+    if (shardsEl) shardsEl.innerHTML = `&#10022; ${typeof playerEternityShards !== 'undefined' ? playerEternityShards : 0}`;
+
+    if (legacyEl) legacyEl.textContent = playerLevel;
+    if (legacyXpEl) legacyXpEl.textContent = playerXP;
+    if (legacyXpReqEl) legacyXpReqEl.textContent = req;
+    if (legacyXpBar) legacyXpBar.style.width = Math.min(100, (playerXP / req) * 100) + '%';
 }
 
 function getAvailableSP() {
@@ -204,14 +220,29 @@ const WEAPONS = {
                 }
             }
 
+            if (isAttackMode) {
+                // Auto-Battler logic for charging bow: build up charge and auto fire
+                if (!isCharging) {
+                    isCharging = true;
+                    chargeStartTime = performance.now();
+                }
+            }
+
             if (isCharging) {
                 let duration = performance.now() - chargeStartTime;
                 let chargeLvl = getSkillLevel('BowCharge');
                 let reqChargeTime = 3000 - (chargeLvl * 500);
                 currentChargeRatio = Math.min(1, duration / reqChargeTime);
 
+                // Auto-fire if full and in attack mode
+                if (isAttackMode && currentChargeRatio >= 1) {
+                    WEAPONS['chargingBow'].fire(gameMouseX, gameMouseY);
+                    isCharging = false;
+                    currentChargeRatio = 0;
+                }
+
                 // 1. Particle Explosion at exact full charge (Reduced)
-                if (currentChargeRatio >= 1 && !this.hasExploded) {
+                if (currentChargeRatio >= 1 && !this.hasExploded && !isAttackMode) {
                     this.hasExploded = true;
                     tower.pulse = 2.0; // Reduced burst size
                     for (let i = 0; i < 15; i++) { // Halved particles
@@ -331,6 +362,168 @@ const WEAPONS = {
         onEquip: function () {
             tower.fireTimer = 0; // 장착 즉시 한발 발사 시작
         }
+    },
+    'quickBow': {
+        name: 'Quick Bow',
+        onMouseDown: function (e) {
+            isCharging = true;
+            chargeStartTime = performance.now();
+            this.recoilOffsetX = 0;
+            this.recoilOffsetY = 0;
+        },
+        onMouseUp: function (e, angleToMouse, count, chargeDuration) {
+            isCharging = false;
+            let fireAngle = angleToMouse + Math.PI;
+
+            // Skill Variables
+            let speedLvl = getSkillLevel('BowSpeed');
+            let baseSpeed = 100 + (speedLvl * 60);
+            let chargeLvl = getSkillLevel('BowCharge');
+            let reqChargeTime = 3000 - (chargeLvl * 500);
+            let doubleShot = hasSkill('BowDoubleShot');
+
+            // Ratio clamping between 0.3 (30%) to 1.2 (120%) dependent on charge duration
+            let chargeRatio = Math.min(1.0, chargeDuration / reqChargeTime);
+            let speedMultiplier = 0.3 + (0.9 * chargeRatio); // Min 30% speed, Max 120% speed
+            let finalSpeed = baseSpeed * speedMultiplier;
+
+            let finalAngle = fireAngle;
+            bullets.push({
+                x: tower.x, y: tower.y,
+                vx: Math.cos(finalAngle) * finalSpeed,
+                vy: Math.sin(finalAngle) * finalSpeed,
+                radius: 8, damage: 5, color: '#ffbbaa', // Slightly different color for distinction
+                isChargingBow: true
+            });
+
+            // Effect based on charge amount
+            let trailLength = Math.floor(10 + (40 * chargeRatio));
+            for (let d = 0; d < trailLength; d++) {
+                particles.push({
+                    x: tower.x + Math.cos(finalAngle) * d * 20,
+                    y: tower.y + Math.sin(finalAngle) * d * 20,
+                    vx: 0, vy: 0,
+                    life: 0.5, size: 3, color: '#ffbbaa', type: 'flash'
+                });
+            }
+
+            if (doubleShot) {
+                tower.quickBowDelayedShot = {
+                    speed: finalSpeed,
+                    angle: finalAngle,
+                    timer: 150
+                };
+            }
+
+            tower.pulse = 1.2 + (0.8 * chargeRatio);
+            this.recoilOffsetX = Math.cos(angleToMouse) * (5 + 15 * chargeRatio);
+            this.recoilOffsetY = Math.sin(angleToMouse) * (5 + 15 * chargeRatio);
+        },
+        onUpdate: function (dt) {
+            if (this.recoilOffsetX !== undefined) {
+                this.recoilOffsetX -= this.recoilOffsetX * 10 * dt;
+                this.recoilOffsetY -= this.recoilOffsetY * 10 * dt;
+            }
+            if (tower.quickBowDelayedShot) {
+                tower.quickBowDelayedShot.timer -= dt * 1000;
+                if (tower.quickBowDelayedShot.timer <= 0) {
+                    let d = tower.quickBowDelayedShot;
+                    bullets.push({
+                        x: tower.x, y: tower.y,
+                        vx: Math.cos(d.angle) * d.speed,
+                        vy: Math.sin(d.angle) * d.speed,
+                        radius: 8, damage: 5, color: '#ffbbaa',
+                        isChargingBow: true
+                    });
+                    for (let n = 0; n < 50; n++) {
+                        particles.push({
+                            x: tower.x + Math.cos(d.angle) * n * 20,
+                            y: tower.y + Math.sin(d.angle) * n * 20,
+                            vx: 0, vy: 0,
+                            life: 0.5, size: 4, color: '#ffbbaa', type: 'flash'
+                        });
+                    }
+                    tower.pulse = 1.5;
+                    this.recoilOffsetX += Math.cos(d.angle + Math.PI) * 10;
+                    this.recoilOffsetY += Math.sin(d.angle + Math.PI) * 10;
+
+                    tower.quickBowDelayedShot = null;
+                }
+            }
+
+            if (isCharging) {
+                let duration = performance.now() - chargeStartTime;
+                let chargeLvl = getSkillLevel('BowCharge');
+                let reqChargeTime = 3000 - (chargeLvl * 500);
+                let currentChargeRatio = Math.min(1, duration / reqChargeTime);
+
+                // Particle Explosion at exact full charge
+                if (currentChargeRatio >= 1 && !this.hasExploded) {
+                    this.hasExploded = true;
+                    tower.pulse = 2.0;
+                    for (let i = 0; i < 15; i++) {
+                        let a = Math.random() * Math.PI * 2;
+                        particles.push({
+                            x: tower.x, y: tower.y,
+                            vx: Math.cos(a) * 150, vy: Math.sin(a) * 150,
+                            life: 0.8, size: 3, color: '#ffbbaa', type: 'flash'
+                        });
+                    }
+                }
+            } else {
+                this.hasExploded = false;
+            }
+        },
+        onRender: function (ctx, angleToMouse) {
+            let shakeX = 0, shakeY = 0;
+            let chargeRatio = 0;
+
+            if (isCharging) {
+                let duration = performance.now() - chargeStartTime;
+                let chargeLvl = getSkillLevel('BowCharge');
+                let reqChargeTime = 3000 - (chargeLvl * 500);
+                chargeRatio = Math.min(1, duration / reqChargeTime);
+
+                // Tower Shaking when Fully Charged
+                if (chargeRatio >= 1) {
+                    shakeX = (Math.random() - 0.5) * 2;
+                    shakeY = (Math.random() - 0.5) * 2;
+                }
+            }
+
+            // Apply recoil offset
+            let rx = (this.recoilOffsetX || 0) + shakeX;
+            let ry = (this.recoilOffsetY || 0) + shakeY;
+
+            if (isCharging) {
+                ctx.fillStyle = '#ffbbaa';
+                ctx.beginPath();
+                ctx.arc(tower.x + rx, tower.y + ry, (tower.radius - 2) * chargeRatio * tower.pulse, 0, Math.PI * 2);
+                ctx.fill();
+
+                // Draw Predicted Trajectory Line
+                let fireAngle = angleToMouse + Math.PI;
+                ctx.save();
+
+                ctx.strokeStyle = 'rgba(255, 187, 170, 0.5)';
+                ctx.lineWidth = 2;
+                ctx.setLineDash([10, 10]);
+                let dashOffset = -(performance.now() / 20) % 20;
+                ctx.lineDashOffset = dashOffset;
+
+                if (chargeRatio >= 1) {
+                    ctx.shadowBlur = 5;
+                    ctx.shadowColor = '#ffbbaa';
+                }
+
+                ctx.beginPath();
+                ctx.moveTo(tower.x + rx, tower.y + ry);
+                ctx.lineTo(tower.x + rx + Math.cos(fireAngle) * 2000, tower.y + ry + Math.sin(fireAngle) * 2000);
+                ctx.stroke();
+
+                ctx.restore();
+            }
+        }
     }
 };
 
@@ -355,10 +548,17 @@ const xpGainedText = document.getElementById('xp-gained');
 const waveClearPanel = document.getElementById('wave-clear-panel');
 const waveClearTitle = document.getElementById('wave-clear-title');
 
-const waveSegments = document.querySelectorAll('#wave-gauge .segment');
-const dangerSegments = document.querySelectorAll('#danger-gauge .segment');
+// const waveSegments = document.querySelectorAll('#wave-gauge .segment'); // Removed
+const waveFill = document.getElementById('wave-fill');
+const waveTextGauge = document.getElementById('wave-text-gauge');
+// const dangerSegments = document.querySelectorAll('#danger-gauge .segment'); // Removed in favor of continuous gauge
+const dangerGauge = document.getElementById('danger-gauge');
+const dangerFill = document.getElementById('danger-fill');
+const dangerText = document.getElementById('danger-text');
 
 const btnStart = document.getElementById('btn-start');
+const btnMine = document.getElementById('btn-mine');
+const btnTestMap = document.getElementById('btn-test-map');
 const btnSkillTree = document.getElementById('btn-skill-tree');
 const btnBack = document.getElementById('btn-back');
 const btnRestart = document.getElementById('btn-restart');
@@ -385,6 +585,8 @@ let isCharging = false;
 let chargeStartTime = 0;
 let currentChargeRatio = 0;
 let equippedWeapon = 'chargingBow'; // Default weapon
+let currentMode = 'normal'; // 'normal', 'test', 'boss_krawl'
+let isTestMode = false; // Backward compatibility for specific test zooming
 
 // --- Resize ---
 canvas.width = 1100;
@@ -405,8 +607,17 @@ window.addEventListener('mousemove', e => {
     cursor.style.top = mouseY + 'px';
 
     const rect = canvas.getBoundingClientRect();
-    gameMouseX = (e.clientX - rect.left) * (canvas.width / rect.width);
-    gameMouseY = (e.clientY - rect.top) * (canvas.height / rect.height);
+    let rawX = (e.clientX - rect.left) * (canvas.width / rect.width);
+    let rawY = (e.clientY - rect.top) * (canvas.height / rect.height);
+
+    if (isTestMode) {
+        // Reverse tracking of the 0.5 scale around center
+        gameMouseX = canvas.width / 2 + (rawX - canvas.width / 2) / 0.5;
+        gameMouseY = canvas.height / 2 + (rawY - canvas.height / 2) / 0.5;
+    } else {
+        gameMouseX = rawX;
+        gameMouseY = rawY;
+    }
 
     if (isPanning) {
         skillTreeX = e.clientX - startPanX;
@@ -414,6 +625,114 @@ window.addEventListener('mousemove', e => {
         updateSkillTreeTransform();
     }
 });
+
+function killEnemy(e) {
+    if (e.dead) return;
+    e.dead = true;
+
+    // Death explosion (v1.1.0 Rollback)
+    for (let p = 0; p < 30; p++) {
+        let angle = Math.random() * Math.PI * 2;
+        let speed = 100 + Math.random() * 250;
+        particles.push({
+            x: e.x, y: e.y,
+            vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed,
+            life: 1.0,
+            size: 2 + Math.random() * 4,
+            color: e.color || ((e.type === 'red' || e.type === 'tanker' || e.type === 'bomber') ? '#ff003c' : '#fff'),
+            angle: angle,
+            rotSpeed: (Math.random() - 0.5) * 10
+        });
+    }
+
+    if (e.type === 'golden_goblin') {
+        score += 500;
+        addXP(50); // 엄청난 XP 보상
+        for (let k = 0; k < 50; k++) {
+            let angle = Math.random() * Math.PI * 2;
+            let speed = 200 + Math.random() * 400; // 넓게 퍼짐
+            particles.push({
+                x: e.x, y: e.y,
+                vx: Math.cos(angle) * speed,
+                vy: Math.sin(angle) * speed,
+                life: 1.5,
+                size: 3 + Math.random() * 5,
+                angle: angle,
+                rotSpeed: (Math.random() - 0.5) * 15,
+                color: '#ffd700'
+            });
+        }
+    } else {
+        if (e.type === 'splitter') {
+            spawnAnomalyEnemy('little_splitter', e.x + 10, e.y, e.angleToCenter, e.baseSpeed);
+            spawnAnomalyEnemy('little_splitter', e.x - 10, e.y, e.angleToCenter, e.baseSpeed);
+        } else if (e.type === 'mineral_node') {
+            // Drop Eternity Shards upon destroying a mineral node completely!
+            let shardAmount = 5 + Math.floor(Math.random() * 10); // 5 to 14 shards
+            for (let k = 0; k < shardAmount; k++) {
+                let angle = Math.random() * Math.PI * 2;
+                let speed = 100 + Math.random() * 200;
+                dropItems.push({
+                    x: e.x, y: e.y,
+                    vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed,
+                    type: 'eternity_shard',
+                    value: 1, // Each item represents 1 shard
+                    radius: 7,
+                    life: 20.0 // Lasts quite a bit
+                });
+            }
+            // Mega explosion
+            for (let p = 0; p < 40; p++) particles.push({ x: e.x, y: e.y, vx: (Math.random() - 0.5) * 500, vy: (Math.random() - 0.5) * 500, life: 2.0, size: 5, color: '#e066ff', type: 'sparkle' });
+            particles.push({ x: e.x, y: e.y, vx: 0, vy: 0, life: 1.0, size: 100, color: '#8a2be2', type: 'flash' });
+        }
+
+        score++;
+        killsInWave++;
+        addXP(1);
+
+        // Wave Clear Condition (Boss mode doesn't end via killsInWave)
+        if (!isTestMode && !currentMode.startsWith('boss_') && killsInWave >= maxKillsInWave) {
+            showWaveClear();
+        }
+    }
+}
+
+function triggerMeteoriteEvent(e) {
+    if (e.dead) return;
+
+    e.triggerCooldown = performance.now() + 8000; // Reset cool down
+    e.hitFlash = performance.now();
+
+    // Spawn success particles
+    for (let p = 0; p < 20; p++) {
+        particles.push({
+            x: e.x, y: e.y, vx: (Math.random() - 0.5) * 400, vy: (Math.random() - 0.5) * 400,
+            life: 1.5, size: 4, color: '#ffffff', type: 'sparkle'
+        });
+    }
+
+    if (e.type === 'meteorite_nova') {
+        for (let k = 0; k < 20; k++) {
+            let a = (Math.PI * 2 / 20) * k;
+            bullets.push({ x: e.x, y: e.y, vx: Math.cos(a) * 400, vy: Math.sin(a) * 400, radius: 8, damage: 20, active: true, color: '#ff00ff', isFragment: true });
+        }
+        // 운석 본체도 폭발하면서 파괴됨
+        e.dead = true;
+        for (let p = 0; p < 15; p++) {
+            particles.push({
+                x: e.x, y: e.y, vx: (Math.random() - 0.5) * 200, vy: (Math.random() - 0.5) * 200,
+                life: 0.8, size: 8, color: '#ff00ff', type: 'flash'
+            });
+        }
+    } else if (e.type === 'meteorite_blackhole') {
+        enemies.push({ type: 'blackhole_effect', x: e.x, y: e.y, hp: 10000, maxHp: 10000, radius: 0, lifeTimer: performance.now() + 4000, vx: 0, vy: 0 });
+        portals.push({ x: e.x, y: e.y, life: 1.0, radius: 60, maxRadius: 350, color: '#8a2be2', persistent: true });
+    } else if (e.type === 'meteorite_treasure') {
+        score += 2000;
+        addXP(500);
+        for (let p = 0; p < 40; p++) particles.push({ x: e.x, y: e.y, vx: (Math.random() - 0.5) * 500, vy: (Math.random() - 0.5) * 500, life: 2.0, size: 5, color: '#ffd700', type: 'sparkle' });
+    }
+}
 
 // --- Mouse Drag/Pan & Charge Attack Events ---
 window.addEventListener('mousedown', e => {
@@ -431,6 +750,28 @@ window.addEventListener('mousedown', e => {
     } else if (gameState === 'playing') {
         const rect = canvas.getBoundingClientRect();
         if (e.clientX >= rect.left && e.clientX <= rect.right && e.clientY >= rect.top && e.clientY <= rect.bottom) {
+
+            // TEST MODE: CLICK TO KILL
+            if (isTestMode) {
+                let clickedEnemy = false;
+                for (let i = 0; i < enemies.length; i++) {
+                    let enemy = enemies[i];
+                    if (enemy.dead) continue;
+                    let dist = Math.hypot(enemy.x - gameMouseX, enemy.y - gameMouseY);
+                    if (dist <= enemy.radius * 1.5) { // generous hitbox
+                        if (enemy.type.startsWith('meteorite_')) {
+                            triggerMeteoriteEvent(enemy);
+                        } else {
+                            // 일반 몬스터는 즉시 처치
+                            killEnemy(enemy);
+                        }
+                        clickedEnemy = true;
+                        break; // Kill only one per click
+                    }
+                }
+                if (clickedEnemy) return; // if we clicked an enemy, don't shoot weapon
+            }
+
             if (WEAPONS[equippedWeapon] && WEAPONS[equippedWeapon].onMouseDown) {
                 WEAPONS[equippedWeapon].onMouseDown(e);
             }
@@ -463,28 +804,41 @@ function showLobby() {
     updateHUD();
 }
 
+// --- DANGER GAUGE UTILITY ---
+function getDangerCount() {
+    return enemies.reduce((sum, e) => sum + (e.type === 'bomber' ? 5 : 1), 0);
+}
+
 function updateGaugesUI() {
-    waveSegments.forEach((seg, i) => {
-        if (i < killsInWave) seg.classList.add('active');
-        else seg.classList.remove('active');
-    });
+    let fillRatioWave = Math.min(1, killsInWave / maxKillsInWave);
+    if (waveFill) waveFill.style.width = (fillRatioWave * 100) + '%';
+    if (waveTextGauge) waveTextGauge.textContent = `${killsInWave} / ${maxKillsInWave}`;
 
     let hpLvl = getSkillLevel('HPUp');
     let maxEnemies = 10 + (hpLvl * 5); // Base 10 + 5 per level (max 35)
-    let fillRatio = enemies.length / maxEnemies;
-    let fillSegments = Math.ceil(fillRatio * dangerSegments.length);
+    let currentDanger = getDangerCount();
+    let fillRatio = Math.min(1, currentDanger / maxEnemies);
 
-    dangerSegments.forEach((seg, i) => {
-        if (i < fillSegments) seg.classList.add('active');
-        else seg.classList.remove('active');
-    });
+    // Update continuous HP gauge
+    if (dangerFill) dangerFill.style.width = (fillRatio * 100) + '%';
+    if (dangerText) dangerText.textContent = `${currentDanger} / ${maxEnemies}`;
+
+    // Apply warning effect if over 80%
+    if (fillRatio >= 0.8) {
+        if (dangerGauge) dangerGauge.classList.add('danger-warning');
+    } else {
+        if (dangerGauge) dangerGauge.classList.remove('danger-warning');
+    }
 }
 
 function showWaveClear() {
     gameState = 'victory';
-    killsInWave = 10; // 게이지가 꽉 찬 상태를 유지하도록 강제 설정
+    killsInWave = maxKillsInWave; // 게이지가 꽉 찬 상태를 유지하도록 강제 설정
     updateGaugesUI(); // 즉시 UI 반영
     waveClearTitle.textContent = `WAVE ${wave} CLEAR`;
+    waveClearTitle.style.color = '#00ffff';
+    document.querySelector('#wave-clear-panel h2').style.display = '';
+    document.querySelector('#wave-clear-panel .panel-buttons').style.display = 'flex';
     waveClearPanel.classList.remove('hidden');
 }
 
@@ -498,6 +852,7 @@ function nextWave() {
     customWalls = []; // 유저가 설치한 특수 벽 초기화 (새 출발)
     portals = [];     // 적 소환 포탈 초기화
     killsInWave = 0; // 다음 웨이브 시작 시 게이지 초기화
+    updateGaugesUI(); // UI에 즉시 0% 반영
 
     // dt 폭증 방지: 일시정지(victory) 상태를 해제하기 전 마지막 시간을 현재로 초기화
     lastTime = performance.now();
@@ -520,7 +875,9 @@ function showItemInventory() {
     document.getElementById('item-panel').classList.remove('hidden');
 }
 
-btnStart.addEventListener('click', startGame);
+btnStart.addEventListener('click', () => startGame('normal'));
+btnMine.addEventListener('click', () => startGame('mine'));
+btnTestMap.addEventListener('click', () => startGame('test'));
 btnSkillTree.addEventListener('click', showSkillTree);
 btnBack.addEventListener('click', showLobby);
 btnRestart.addEventListener('click', showLobby);
@@ -579,7 +936,7 @@ qaBtn.addEventListener('mousedown', (e) => {
 
 document.getElementById('qa-wave-clear').addEventListener('click', () => {
     if (gameState === 'playing') {
-        killsInWave = 10;
+        killsInWave = maxKillsInWave;
         showWaveClear();
     }
 });
@@ -607,6 +964,12 @@ document.getElementById('qa-spawn-selected').addEventListener('click', () => {
     if (gameState === 'playing') {
         const type = document.getElementById('qa-monster-type-select').value;
 
+        if (type === 'boss_krawl' || type === 'boss_mother_hive' || type === 'boss_zenith' || type === 'boss_labyrinth') {
+            spawnTargetBoss(type);
+            console.log(`[QA] Spawned manually Boss ${type}`);
+            return;
+        }
+
         let side = Math.floor(Math.random() * 4);
         let x, y;
         let offset = 30; // Closer spawn to bring them in sight faster
@@ -621,24 +984,9 @@ document.getElementById('qa-spawn-selected').addEventListener('click', () => {
         // 추가: 정직하게 중앙으로만 오지 않고 약간의 궤도 변수(약 ±15도) 부여
         angleToCenter += (Math.random() - 0.5) * 0.5;
 
-        // Define monster stats based on selection
-        let hp = 1, maxHp = 1, radius = 35;
-        if (type === 'red_t1') { hp = 1; maxHp = 1; radius = 35; }
-        else if (type === 'red_t2') { hp = 2; maxHp = 2; radius = 38; }
-        else if (type === 'red_t3') { hp = 3; maxHp = 3; radius = 42; }
-        else if (type === 'red_t4') { hp = 1; maxHp = 6; radius = 100; } // 체력 1 (한방컷), 껍데기 개수 6개 유지
-        else if (type === 'golden_goblin') { hp = 1; maxHp = 1; radius = 15; speed = 125; }
+        // Call factory function
+        spawnAnomalyEnemy(type, x, y, angleToCenter, speed, null);
 
-        enemies.push({
-            x: x,
-            y: y,
-            vx: Math.cos(angleToCenter) * speed,
-            vy: Math.sin(angleToCenter) * speed,
-            hp: hp,
-            maxHp: maxHp,
-            radius: radius,
-            type: type.startsWith('red') ? 'red' : type
-        });
         console.log(`[QA] Spawned manually: ${type} at ${Math.round(x)}, ${Math.round(y)}`);
     }
 });
@@ -932,7 +1280,282 @@ const WAVE_DATA = [
     { w: 20, interval: 800, pools: [{ type: 'red', hp: 1, maxHp: 8, radius: 130, p: 0.70 }, { type: 'golden_goblin', hp: 1, maxHp: 1, radius: 15, p: 0.30 }] },
 ];
 
+// --- ENEMY SPAWNER FACTORY ---
+function spawnAnomalyEnemy(type, x, y, angleToCenter, baseSpeed, poolConfig = null) {
+    let hp = 1, maxHp = 1, radius = 35, speed = baseSpeed;
+    let actualType = type;
+
+    // QA Specific or Anomaly overrides
+    if (type.startsWith('red_t')) {
+        let t = parseInt(type.replace('red_t', ''));
+        if (t === 1) { hp = 1; maxHp = 1; radius = 35; }
+        else if (t === 2) { hp = 2; maxHp = 2; radius = 38; speed = baseSpeed * 0.9; }
+        else if (t === 3) { hp = 3; maxHp = 3; radius = 42; speed = baseSpeed * 0.8; }
+        else if (t === 4) { hp = 1; maxHp = 6; radius = 100; speed = baseSpeed * 0.7; }
+        actualType = 'red';
+    }
+    else if (type === 'splitter') { hp = 1; maxHp = 3; radius = 60; speed = baseSpeed * 0.6; }
+    else if (type === 'blinker') { hp = 1; maxHp = 1; radius = 25; speed = baseSpeed * 1.2; }
+    else if (type === 'tanker') { hp = 1; maxHp = 5; radius = 45; speed = baseSpeed * 0.5; }
+    else if (type === 'summoner') { hp = 1; maxHp = 4; radius = 40; speed = baseSpeed * 0.7; }
+    else if (type === 'zigzagger') { hp = 1; maxHp = 2; radius = 30; speed = baseSpeed * 1.1; }
+    else if (type === 'parasite') { hp = 1; maxHp = 1; radius = 20; speed = baseSpeed * 1.3; }
+    else if (type === 'phantom') { hp = 1; maxHp = 2; radius = 30; speed = baseSpeed * 1.2; }
+    else if (type === 'magnetizer') { hp = 1; maxHp = 8; radius = 50; speed = baseSpeed * 0.4; }
+    else if (type === 'bomber') { hp = 1; maxHp = 2; radius = 28; speed = baseSpeed * 0.2; } // 매우 느리게 접근
+    else if (type === 'chameleon') { hp = 1; maxHp = 3; radius = 25; speed = baseSpeed * 1.0; }
+    else if (type === 'anchor') { hp = 1; maxHp = 10; radius = 35; speed = 0; } // 이동하지 않음
+    else if (type.startsWith('incubator_t')) {
+        let t = parseInt(type.replace('incubator_t', ''));
+        hp = 1; maxHp = t; radius = 40 + (t * 5); speed = baseSpeed * 0.3; // Very slow
+        actualType = 'incubator';
+    }
+    else if (type.startsWith('meteorite_')) {
+        hp = 1; maxHp = 10000; radius = 70; speed = 10 + Math.random() * 10; // Extremely slow
+        actualType = type; // Keep specific meteorite type
+    }
+    else if (type === 'little_splitter') { hp = 1; maxHp = 1; radius = 25; speed = baseSpeed * 1.3; }
+    else if (type === 'summon_minion') { hp = 1; maxHp = 1; radius = 15; speed = baseSpeed * 1.4; actualType = 'red'; }
+    else if (type === 'mineral_node') { hp = 1; maxHp = 5000; radius = 60; speed = 0; } // Very high HP static node
+    // Fallback or gameLoop pool configuration
+    else {
+        if (poolConfig) {
+            hp = poolConfig.hp || 1;
+            maxHp = poolConfig.maxHp || 1;
+            radius = poolConfig.radius || 35;
+            if (type === 'golden_goblin') speed = 125;
+        } else if (type === 'golden_goblin') {
+            hp = 1; maxHp = 1; radius = 15; speed = 125;
+        }
+    }
+
+    let enemy = {
+        x: x, y: y,
+        vx: Math.cos(angleToCenter) * speed,
+        vy: Math.sin(angleToCenter) * speed,
+        hp: hp,
+        maxHp: maxHp,
+        radius: radius,
+        type: actualType,
+        originalType: type,
+        baseSpeed: speed,
+        angleToCenter: angleToCenter
+    };
+
+    // Anomaly specific state variables initialization
+    if (actualType === 'blinker') enemy.blinkTimer = performance.now() + 2000 + Math.random() * 1000;
+    if (actualType === 'tanker') enemy.hasShield = true;
+    if (actualType === 'summoner') { enemy.summonTimer = performance.now() + 3000; enemy.orbitAngle = angleToCenter; }
+    if (actualType === 'zigzagger') { enemy.zigzagBaseAngle = angleToCenter; enemy.zigzagTime = 0; }
+    if (actualType === 'parasite') { enemy.targetFound = false; enemy.targetEnemy = null; }
+    if (actualType === 'phantom') { enemy.phantomTimer = performance.now(); enemy.isPhantom = true; }
+    if (actualType === 'magnetizer') enemy.magnetRadius = 250;
+    if (actualType === 'bomber') {
+        enemy.bomberStartTime = performance.now();
+        enemy.bomberDuration = 10000; // 10s fuse
+        enemy.isTrembling = false;
+        enemy.vxOriginal = enemy.vx;
+        enemy.vyOriginal = enemy.vy;
+    }
+    if (actualType === 'incubator') {
+        enemy.incubateStartTime = performance.now();
+        enemy.incubateDuration = 10000; // 10 seconds fixed
+        enemy.isTrembling = false;
+        enemy.vxOriginal = enemy.vx;
+        enemy.vyOriginal = enemy.vy;
+    }
+    if (actualType.startsWith('meteorite_')) {
+        enemy.rotation = Math.random() * Math.PI * 2;
+        enemy.rotationSpeed = (Math.random() < 0.5 ? 1 : -1) * (0.2 + Math.random() * 0.5); // slow rotation
+        enemy.gapAngle = Math.PI / 9; // 20 degrees gap
+        enemy.triggerCooldown = 0; // Next allowed trigger time
+    }
+    if (actualType === 'mineral_node') {
+        enemy.lastMinedHp = hp; // Track damage taken to trigger spawns
+        enemy.hitFlash = 0;
+    }
+
+    enemies.push(enemy);
+}
+
+// --- BOSS SPAWNER FACTORY ---
+function spawnTargetBoss(type) {
+    if (type === 'boss_krawl') {
+        const boss = {
+            x: tower.x + 300, y: tower.y, // Start 300px away on the right
+            vx: 0, vy: 0,
+            hp: 2000, maxHp: 2000,
+            radius: 60,
+            type: 'boss_krawl',
+            originalType: 'boss_krawl',
+            baseSpeed: 0, // Movement is handled by orbit
+            // AI States
+            state: 'orbit', // 'orbit', 'laser_charge', 'laser_firing', 'stunned'
+            stateTimer: 0,
+            orbitAngle: 0,
+            orbitRadius: 350,
+            orbitSpeed: 0.5, // rad/sec
+            mineTimer: 2.0,  // Drops a mine every 2 seconds
+            laserLine: null  // To store laser visual collision point
+        };
+        enemies.push(boss);
+        // Play warning text or UI (placeholder)
+        waveClearTitle.textContent = "! WARNING ! KRAWL DETECTED !";
+        waveClearTitle.style.color = '#ff4455';
+        document.querySelector('#wave-clear-panel h2').style.display = 'none';
+        document.querySelector('#wave-clear-panel .panel-buttons').style.display = 'none';
+        waveClearPanel.classList.remove('hidden');
+        setTimeout(() => {
+            if (gameState === 'playing') waveClearPanel.classList.add('hidden');
+        }, 3000);
+    } else if (type === 'boss_mother_hive') {
+        const boss = {
+            x: tower.x - 350, y: tower.y, // Start 350px away on the left
+            vx: 0, vy: 0,
+            hp: 3000, maxHp: 3000,
+            radius: 80,
+            type: 'boss_mother_hive',
+            originalType: 'boss_mother_hive',
+            baseSpeed: 10, // Very slow approach towards center
+            // AI States
+            state: 'summoning', // 'summoning', 'sucking', 'nova_firing'
+            stateTimer: 0,
+            summonTimer: 3.0,
+            minionsEaten: 0
+        };
+        enemies.push(boss);
+        waveClearTitle.textContent = "! WARNING ! MOTHER HIVE DETECTED !";
+        waveClearTitle.style.color = '#9370db';
+        document.querySelector('#wave-clear-panel h2').style.display = 'none';
+        document.querySelector('#wave-clear-panel .panel-buttons').style.display = 'none';
+        waveClearPanel.classList.remove('hidden');
+        setTimeout(() => {
+            if (gameState === 'playing') waveClearPanel.classList.add('hidden');
+        }, 3000);
+    } else if (type === 'boss_zenith') {
+        const boss = {
+            x: tower.x + 250, y: tower.y - 250, // Top Right corner
+            vx: 0, vy: 0,
+            hp: 5000, maxHp: 5000,
+            radius: 50,
+            type: 'boss_zenith',
+            originalType: 'boss_zenith',
+            baseSpeed: 0,
+            // AI States
+            state: 'blinking',
+            stateTimer: 2.0, // Blink every 2 seconds
+            hasShield: true,
+            shieldPulse: 0
+        };
+        enemies.push(boss);
+
+        // Spawn 4 reflecting mirrors around the edge of the battle area
+        let dist = 400;
+        let mirrorPositions = [
+            { x: tower.x - dist, y: tower.y - dist, w: 200, h: 20 }, // Top-Left Horiz
+            { x: tower.x + dist - 200, y: tower.y - dist, w: 200, h: 20 }, // Top-Right Horiz
+            { x: tower.x - dist, y: tower.y + dist, w: 200, h: 20 }, // Bottom-Left Horiz
+            { x: tower.x + dist - 200, y: tower.y + dist, w: 200, h: 20 }, // Bottom-Right Horiz
+            { x: tower.x - dist, y: tower.y - dist, w: 20, h: 200 }, // Top-Left Vert
+            { x: tower.x + dist, y: tower.y - dist, w: 20, h: 200 }, // Top-Right Vert
+            { x: tower.x - dist, y: tower.y + dist - 200, w: 20, h: 200 }, // Bottom-Left Vert
+            { x: tower.x + dist, y: tower.y + dist - 200, w: 20, h: 200 } // Bottom-Right Vert
+        ];
+
+        mirrorPositions.forEach(p => {
+            customWalls.push({ x: p.x, y: p.y, width: p.w, height: p.h, type: 'RefractWall', color: '#ff00ff', isZenithMirror: true });
+        });
+
+        waveClearTitle.textContent = "! WARNING ! ZENITH DETECTED !";
+        waveClearTitle.style.color = '#4682b4';
+        document.querySelector('#wave-clear-panel h2').style.display = 'none';
+        document.querySelector('#wave-clear-panel .panel-buttons').style.display = 'none';
+        waveClearPanel.classList.remove('hidden');
+        setTimeout(() => {
+            if (gameState === 'playing') waveClearPanel.classList.add('hidden');
+        }, 3000);
+    } else if (type === 'boss_labyrinth') {
+        const boss = {
+            x: tower.x, y: tower.y - 450, // Starts far top
+            vx: 0, vy: 0,
+            hp: 8000, maxHp: 8000,
+            radius: 40, // Central core radius
+            type: 'boss_labyrinth',
+            originalType: 'boss_labyrinth',
+            baseSpeed: 0,
+            rotation: 0,
+            rotationSpeed: 0.1, // radians per sec
+            state: 'active',
+            pulseTimer: 0,
+            nullifierTimer: 15.0, // Every 15s it casts wall nullifier
+            localWalls: [
+                // Outer Shell Box (400x400)
+                { x: -200, y: -200, w: 400, h: 20 }, // Top
+                { x: -200, y: -180, w: 20, h: 360 }, // Left
+                { x: 180, y: -180, w: 20, h: 360 },  // Right
+                { x: -200, y: 180, w: 160, h: 20 },  // Bottom-Left
+                { x: 40, y: 180, w: 160, h: 20 },    // Bottom-Right (Entrance gap: x=-40 to x=40)
+
+                // Maze Baffles
+                { x: -100, y: 80, w: 200, h: 20 },   // Baffle blocking direct shot from entrance
+                { x: -100, y: -40, w: 20, h: 120 },  // Vertical wall on left
+                { x: 80, y: -40, w: 20, h: 140 },    // Vertical wall on right
+                { x: -200, y: -80, w: 120, h: 20 },  // Horizontal baffle top-left
+                { x: 80, y: -80, w: 120, h: 20 }     // Horizontal baffle top-right
+            ],
+            shieldWalls: [
+                { x: -60, y: -60, w: 120, h: 20 },
+                { x: -60, y: 40, w: 120, h: 20 },
+                { x: -60, y: -40, w: 20, h: 80 },
+                { x: 40, y: -40, w: 20, h: 80 }
+            ],
+            subCoresList: [
+                { x: -150, y: -150, hp: 500, maxHp: 500, radius: 20, active: true },
+                { x: 140, y: -150, hp: 500, maxHp: 500, radius: 20, active: true },
+                { x: 140, y: 140, hp: 500, maxHp: 500, radius: 20, active: true }
+            ]
+        };
+        enemies.push(boss);
+
+        waveClearTitle.textContent = "! THE LABYRINTH CORE !";
+        waveClearTitle.style.color = '#ffd700';
+        document.querySelector('#wave-clear-panel h2').style.display = 'none';
+        document.querySelector('#wave-clear-panel .panel-buttons').style.display = 'none';
+        waveClearPanel.classList.remove('hidden');
+        setTimeout(() => {
+            if (gameState === 'playing') waveClearPanel.classList.add('hidden');
+        }, 3000);
+    }
+}
+
 function getCurrentWaveConfig() {
+    // Mine Mode Specific Endless Scaling
+    if (currentMode === 'mine') {
+        let baseInterval = 2000;
+        let scaleFactor = Math.floor(wave / 5); // difficulty spikes every 5 waves
+        let speedMult = 1.0 + (scaleFactor * 0.05); // 5% faster every 5 waves
+
+        // Spawn rates gets faster the deeper you go but cap at 300ms
+        let currentInterval = Math.max(300, baseInterval - (wave * 50));
+
+        // At higher waves, probability of stronger enemies increases
+        let redProb = Math.max(0.2, 0.9 - (wave * 0.02));
+        let tankerProb = Math.min(0.3, wave * 0.01);
+        let blinkerProb = Math.min(0.2, wave * 0.005);
+        let nodeProb = Math.min(0.1, 0.02 + (wave * 0.002)); // Minerals appear more often deeper
+
+        return {
+            w: wave,
+            interval: currentInterval,
+            pools: [
+                { type: 'red', hp: 1 + scaleFactor, maxHp: 1 + scaleFactor, radius: 35, p: redProb },
+                { type: 'tanker', hp: 1, maxHp: 5 + scaleFactor, radius: 45, p: tankerProb },
+                { type: 'blinker', hp: 1, maxHp: 1 + Math.floor(scaleFactor / 2), radius: 25, p: blinkerProb },
+                { type: 'mineral_node', hp: 1, maxHp: 5000 + (scaleFactor * 1000), radius: 60, p: nodeProb }
+            ]
+        };
+    }
+
     let best = WAVE_DATA[0];
     for (let d of WAVE_DATA) {
         if (wave >= d.w) best = d;
@@ -947,12 +1570,14 @@ let wave = 1;
 let lastTime = 0;
 let nextSpawnTime = 0;
 let killsInWave = 0;
+let maxKillsInWave = 10; // 웨이브 클리어 요구 킬 수 (밸런싱용 변수)
 let spawnInterval = 5000;
 let tower = { x: 0, y: 0, radius: 20, fireTimer: 0, maxFireTimer: 5000, pulse: 1.0 };
 let ultimateCharge = 0;
 let ultimateReady = false;
 let bullets = [];
 let particles = [];
+let dropItems = []; // 마우스로 비벼서 먹는 골드/XP 드랍 아이템
 let customWalls = [];
 let portals = [];
 let isAttackMode = false;
@@ -983,18 +1608,49 @@ window.addEventListener('mousedown', e => {
     }
 });
 
-function startGame() {
+function startGame(mode = 'normal') {
+    currentMode = mode;
+    isTestMode = (mode === 'test'); // test 맵 전용(마우스 클릭 즉사 기능 활성화)
     startPanel.classList.add('hidden'); hud.classList.add('hidden');
     gameOverPanel.classList.add('hidden');
     waveClearPanel.classList.add('hidden');
     ingameHud.classList.remove('hidden');
-    score = 0; wave = 1; killsInWave = 0; bullets = []; enemies = []; particles = []; customWalls = []; portals = [];
+
+    // Mode specific UI overrides
+    if (currentMode === 'test') {
+        waveText.textContent = `WAVE: TEST MAP (2x Size)`;
+        document.getElementById('wave-gauge').style.display = 'none'; // hide wave progression in test
+    } else if (currentMode === 'mine') {
+        waveText.textContent = `ENDLESS MINE (AUTO-BATTLER)`;
+        document.getElementById('wave-gauge').style.display = 'none'; // endless, no max kill progression
+    } else if (currentMode.startsWith('boss_')) {
+        waveText.textContent = `BOSS ENCOUNTER`;
+        document.getElementById('wave-gauge').style.display = 'none'; // hide wave progression using custom boss logic later
+    } else {
+        document.getElementById('wave-gauge').style.display = 'flex';
+        waveText.textContent = `Wave: 1`;
+    }
+
+    score = 0; wave = 1; killsInWave = 0; bullets = []; enemies = []; particles = []; dropItems = []; customWalls = []; portals = [];
     ultimateCharge = 0; ultimateReady = false;
     tower.pulse = 1.0; isAttackMode = false;
 
+    updateGaugesUI(); // UI 강제 초기화 (빈 게이지 상태)
+
+    // Mode Specific Setup
+    if (currentMode === 'boss_krawl' || currentMode === 'boss_mother_hive' || currentMode === 'boss_zenith') {
+        // Spawn boss manually soon
+        setTimeout(() => {
+            spawnTargetBoss(currentMode);
+        }, 1000); // 1s delay for dramatic effect
+    }
+
     scoreText.textContent = `Score: ${score}`;
-    waveText.textContent = `Wave: ${wave}`;
-    updateIngameLevelUI(); // 시작 시 레벨/XP 패널 초기화
+    const goldText = document.getElementById('gold-text');
+    if (goldText) goldText.textContent = `GOLD: ${playerGold}`;
+
+    // Wave start updates manually since some modes override
+    if (currentMode === 'normal') updateIngameLevelUI();
 
     tower.x = canvas.width / 2; tower.y = canvas.height / 2;
     tower.maxFireTimer = getFireRate();
@@ -1031,8 +1687,29 @@ function gameLoop(timestamp) {
         }
     } else { ultimateCharge = 0; ultimateReady = false; }
 
+    // Auto-Battler Logic in Mine Mode
+    if (currentMode === 'mine') {
+        isAttackMode = true; // Always fire
+        let closestDist = Infinity;
+        let target = null;
+        enemies.forEach(e => {
+            if (!e.dead && e.type !== 'laser_tick_dummy' && e.type !== 'blackhole_effect') {
+                let d = Math.hypot(e.x - tower.x, e.y - tower.y);
+                if (d < closestDist) { closestDist = d; target = e; }
+            }
+        });
+        if (target) {
+            gameMouseX = target.x;
+            gameMouseY = target.y;
+        } else {
+            // No enemies, aim up
+            gameMouseX = tower.x;
+            gameMouseY = tower.y - 100;
+        }
+    }
+
     // Weapon Fire Logic
-    if (WEAPONS[equippedWeapon] && WEAPONS[equippedWeapon].onUpdate) {
+    if (isAttackMode && WEAPONS[equippedWeapon] && WEAPONS[equippedWeapon].onUpdate) {
         let count = getBulletCount();
         let angleToMouse = Math.atan2(gameMouseY - tower.y, gameMouseX - tower.x);
         WEAPONS[equippedWeapon].onUpdate(dt, angleToMouse, count);
@@ -1041,12 +1718,16 @@ function gameLoop(timestamp) {
     // Smoothly return pulse to 1.0
     tower.pulse += (1.0 - tower.pulse) * 10 * dt;
 
+    // Check if Anchor is alive to slow down bullets globally
+    let hasAnchor = enemies.some(e => e.type === 'anchor' && !e.dead);
+    let speedMult = hasAnchor ? 0.3 : 1.0; // 속도가 30%로 강제 감속됨
+
     bullets.forEach((b, i) => {
-        b.x += b.vx * dt; b.y += b.vy * dt;
+        b.x += b.vx * dt * speedMult; b.y += b.vy * dt * speedMult;
         customWalls.forEach(w => {
             if (b.x + b.radius > w.x && b.x - b.radius < w.x + w.width && b.y + b.radius > w.y && b.y - b.radius < w.y + w.height) {
-                if (w.type === 'AmpWall') { b.vx *= 1.1; b.vy *= 1.1; }
-                else if (w.type === 'RefractWall') { /* Logic simplified for rollback */ }
+                if (w.type === 'AmpWall') { b.vx *= 1.1; b.vy *= 1.1; b.isZenithReflected = true; }
+                else if (w.type === 'RefractWall') { b.isZenithReflected = true; /* Logic simplified for rollback */ }
                 else {
                     // Check which edge is closest to determine 4-way reflection direction
                     let dLeft = (b.x + b.radius) - w.x;
@@ -1061,18 +1742,25 @@ function gameLoop(timestamp) {
                     else if (minD === dRight) { b.vx = Math.abs(b.vx); b.x = w.x + w.width + b.radius; }
                     else if (minD === dTop) { b.vy = -Math.abs(b.vy); b.y = w.y - b.radius; }
                     else if (minD === dBottom) { b.vy = Math.abs(b.vy); b.y = w.y + w.height + b.radius; }
+
+                    b.isZenithReflected = true; // 일반 벽에 튕겨도 인정
                 }
             }
         });
 
         // Bounce off canvas edges (only if moving AWAY from center)
-        if (b.x < 0 && b.vx < 0) { b.x = 0; b.vx *= -1; }
-        else if (b.x > canvas.width && b.vx > 0) { b.x = canvas.width; b.vx *= -1; }
-        if (b.y < 0 && b.vy < 0) { b.y = 0; b.vy *= -1; }
-        else if (b.y > canvas.height && b.vy > 0) { b.y = canvas.height; b.vy *= -1; }
+        let minX = isTestMode ? canvas.width / 2 - canvas.width : 0;
+        let maxX = isTestMode ? canvas.width / 2 + canvas.width : canvas.width;
+        let minY = isTestMode ? canvas.height / 2 - canvas.height : 0;
+        let maxY = isTestMode ? canvas.height / 2 + canvas.height : canvas.height;
+
+        if (b.x < minX && b.vx < 0) { b.x = minX; b.vx *= -1; }
+        else if (b.x > maxX && b.vx > 0) { b.x = maxX; b.vx *= -1; }
+        if (b.y < minY && b.vy < 0) { b.y = minY; b.vy *= -1; }
+        else if (b.y > maxY && b.vy > 0) { b.y = maxY; b.vy *= -1; }
     });
 
-    if (timestamp > nextSpawnTime) {
+    if (timestamp > nextSpawnTime && !isTestMode && !currentMode.startsWith('boss_')) {
         let config = getCurrentWaveConfig();
 
         let side = Math.floor(Math.random() * 4);
@@ -1086,8 +1774,8 @@ function gameLoop(timestamp) {
         let speed = 100 + Math.random() * 50; // Speed stays mostly identical
         let angleToCenter = Math.atan2(tower.y - y, tower.x - x);
 
-        // 추가: 정직하게 중앙으로만 오지 않고 약간의 궤도 변수(약 ±15도) 부여
-        angleToCenter += (Math.random() - 0.5) * 0.5;
+        // 추가: 정직하게 중앙으로만 오지 않고 약간의 궤도 변수(약 ±30도) 부여
+        angleToCenter += (Math.random() - 0.5) * 1.0;
 
         // Add Portal Effect
         portals.push({
@@ -1110,25 +1798,21 @@ function gameLoop(timestamp) {
             }
         }
 
-        enemies.push({
-            x: x, y: y,
-            vx: Math.cos(angleToCenter) * speed,
-            vy: Math.sin(angleToCenter) * speed,
-            hp: selectedEnemy.hp,
-            maxHp: selectedEnemy.maxHp,
-            radius: selectedEnemy.radius,
-            type: selectedEnemy.type
-        });
+        // Call factory mechanism
+        spawnAnomalyEnemy(selectedEnemy.type, x, y, angleToCenter, speed, selectedEnemy);
 
         console.log(`Enemy spawned at: ${Math.round(x)}, ${Math.round(y)}, type: ${selectedEnemy.type}`);
         nextSpawnTime = timestamp + config.interval;
 
         // Game Over Condition: Dynamic Max Enemies based on HPUp skill
-        let hpLvl = getSkillLevel('HPUp');
-        let maxEnemies = 10 + (hpLvl * 5); // 10, 15, 20, 25, 30, 35
-        if (enemies.length >= maxEnemies) {
-            gameOver(`GAME OVER! Too many nodes (${maxEnemies}+) survived.`);
-            return;
+        if (!isTestMode) {
+            let hpLvl = getSkillLevel('HPUp');
+            let maxEnemies = 10 + (hpLvl * 5); // 10, 15, 20, 25, 30, 35
+            let currentDanger = getDangerCount();
+            if (currentDanger >= maxEnemies) {
+                gameOver(`GAME OVER! Too many nodes (${maxEnemies}+) survived.`);
+                return;
+            }
         }
     }
 
@@ -1155,25 +1839,579 @@ function gameLoop(timestamp) {
                 });
             }
         }
-        // Random wandering/floating movement
-        e.x += e.vx * dt; e.y += e.vy * dt;
+        // Anomaly specific logic
+        if (e.type === 'blinker') {
+            if (performance.now() > e.blinkTimer) {
+                e.x += e.vx * 1.5; e.y += e.vy * 1.5; // Blink forward
+                e.blinkTimer = performance.now() + 2000 + Math.random() * 1000;
+                for (let p = 0; p < 5; p++) particles.push({ x: e.x, y: e.y, vx: (Math.random() - 0.5) * 100, vy: (Math.random() - 0.5) * 100, life: 0.5, size: 2, color: '#a89f91', type: 'sparkle' });
+            }
+        }
+        else if (e.type === 'summoner') {
+            e.orbitAngle += (e.baseSpeed / 150) * dt;
+            let distToCenter = Math.hypot(e.x - tower.x, e.y - tower.y);
+            if (distToCenter > 250) {
+                e.vx = Math.cos(e.angleToCenter) * e.baseSpeed;
+                e.vy = Math.sin(e.angleToCenter) * e.baseSpeed;
+            } else {
+                e.vx = Math.cos(e.orbitAngle + Math.PI / 2) * e.baseSpeed * 0.5;
+                e.vy = Math.sin(e.orbitAngle + Math.PI / 2) * e.baseSpeed * 0.5;
+            }
+            if (performance.now() > e.summonTimer) {
+                e.summonTimer = performance.now() + 4000;
+                spawnAnomalyEnemy('summon_minion', e.x, e.y, e.angleToCenter, Math.max(50, e.baseSpeed * 0.8));
+                spawnAnomalyEnemy('summon_minion', e.x, e.y, e.angleToCenter + 0.5, Math.max(50, e.baseSpeed * 0.8));
+            }
+        }
+        else if (e.type === 'zigzagger') {
+            e.zigzagTime += dt * 3;
+            let offsetAngle = e.zigzagBaseAngle + Math.sin(e.zigzagTime) * 1.2;
+            e.vx = Math.cos(offsetAngle) * e.baseSpeed;
+            e.vy = Math.sin(offsetAngle) * e.baseSpeed;
+        }
+        else if (e.type === 'phantom') {
+            if (performance.now() > e.phantomTimer + (e.isPhantom ? 2000 : 1500)) {
+                e.isPhantom = !e.isPhantom;
+                e.phantomTimer = performance.now();
+            }
+        }
+        else if (e.type === 'parasite') {
+            if (!e.targetEnemy || e.targetEnemy.dead) {
+                let best = null, bestHp = -1;
+                for (let other of enemies) {
+                    if (other !== e && other.type !== 'parasite' && !other.dead && other.maxHp >= 2) {
+                        if (other.maxHp > bestHp) { bestHp = other.maxHp; best = other; }
+                    }
+                }
+                e.targetEnemy = best;
+            }
+            if (e.targetEnemy) {
+                let distToTarget = Math.hypot(e.targetEnemy.x - e.x, e.targetEnemy.y - e.y);
+                if (distToTarget > 30) {
+                    let angleToTarget = Math.atan2(e.targetEnemy.y - e.y, e.targetEnemy.x - e.x);
+                    e.vx = Math.cos(angleToTarget) * e.baseSpeed;
+                    e.vy = Math.sin(angleToTarget) * e.baseSpeed;
+                } else {
+                    e.x = e.targetEnemy.x + 15; e.y = e.targetEnemy.y + 15;
+                    e.vx = 0; e.vy = 0; // Stick to target
+                    if (Math.random() < 0.02 && e.targetEnemy.hp < e.targetEnemy.maxHp && e.targetEnemy.maxHp < 5) {
+                        e.targetEnemy.hp++; // Heal target slightly
+                        particles.push({ x: e.x, y: e.y, vx: 0, vy: -20, life: 1, size: 3, color: '#32cd32', type: 'sparkle' });
+                    }
+                }
+            } else {
+                e.vx = Math.cos(e.angleToCenter) * e.baseSpeed;
+                e.vy = Math.sin(e.angleToCenter) * e.baseSpeed;
+            }
+        }
+        else if (e.type === 'bomber') {
+            let elapsed = performance.now() - e.bomberStartTime;
+            if (elapsed > e.bomberDuration) {
+                e.dead = true;
+                e.hp = 0;
+                // 플레이어 레벨에 비례하여 붉은 몬스터 생성 (기본 3마리 + 2레벨당 1마리씩 추가)
+                let spawnCount = Math.floor(playerLevel / 2) + 3;
+                for (let k = 0; k < spawnCount; k++) {
+                    spawnAnomalyEnemy('red', e.x + (Math.random() - 0.5) * 20, e.y + (Math.random() - 0.5) * 20, Math.random() * Math.PI * 2, 100 + Math.random() * 50);
+                }
+                for (let p = 0; p < 30; p++) particles.push({ x: e.x, y: e.y, vx: (Math.random() - 0.5) * 300, vy: (Math.random() - 0.5) * 300, life: 1.0, size: 4, color: '#ff4500', type: 'sparkle' });
+                // 폭발 이펙트 플래시 추가
+                particles.push({ x: e.x, y: e.y, vx: 0, vy: 0, life: 0.5, size: e.radius * 4, type: 'flash', color: '#ff4500' });
+            } else if (elapsed > e.bomberDuration - 2000) {
+                // 자폭 2초 전: 제자리 정지 및 부르르 떨기
+                e.isTrembling = true;
+                e.vx = 0; e.vy = 0;
+                e.x += (Math.random() - 0.5) * 8;
+                e.y += (Math.random() - 0.5) * 8;
+            } else {
+                e.vx = e.vxOriginal;
+                e.vy = e.vyOriginal;
+            }
+        }
+        else if (e.type === 'incubator') {
+            let elapsed = performance.now() - e.incubateStartTime;
+            if (elapsed > e.incubateDuration) {
+                e.dead = true;
+                e.hp = 0;
+                let spawnCount = e.maxHp * 2 + 1; // 1->3, 2->5, 3->7
+                for (let k = 0; k < spawnCount; k++) {
+                    spawnAnomalyEnemy('little_splitter', e.x + (Math.random() - 0.5) * 20, e.y + (Math.random() - 0.5) * 20, e.angleToCenter + (Math.random() - 0.5) * Math.PI, 150 + Math.random() * 50);
+                }
+                for (let p = 0; p < 20; p++) particles.push({ x: e.x, y: e.y, vx: (Math.random() - 0.5) * 200, vy: (Math.random() - 0.5) * 200, life: 1.0, size: 3, color: '#a0522d', type: 'sparkle' });
+            } else if (elapsed > e.incubateDuration - 1000) {
+                // Last 1 second: tremble
+                e.isTrembling = true;
+                e.vx = 0; e.vy = 0;
+                e.x += (Math.random() - 0.5) * 5;
+                e.y += (Math.random() - 0.5) * 5;
+            } else {
+                e.vx = e.vxOriginal;
+                e.vy = e.vyOriginal;
+            }
+        }
+        else if (e.type.startsWith('meteorite_')) {
+            e.rotation += Math.min(e.rotationSpeed * dt, 0.1); // Slow rotation constraint
+            e.x += e.vx * dt;
+            e.y += e.vy * dt;
+            // Additional constraint to stay somewhat inside bounds eventually
+            let distToCenter = Math.hypot(e.x - tower.x, e.y - tower.y);
+            if (distToCenter > canvas.width * 1.5) { e.dead = true; } // Cleanup if too far
+        }
+        else if (e.type === 'blackhole_effect') {
+            if (performance.now() > e.lifeTimer) {
+                e.dead = true;
+            } else {
+                // Suck in nearby enemies
+                enemies.forEach(other => {
+                    if (other !== e && !other.type.includes('meteorite') && !other.dead && other.type !== 'blackhole_effect') {
+                        let dist = Math.hypot(other.x - e.x, other.y - e.y);
+                        if (dist < 350 && dist > 5) {
+                            let pullPower = 300 * dt;
+                            let angle = Math.atan2(e.y - other.y, e.x - other.x);
+                            other.x += Math.cos(angle) * pullPower;
+                            other.y += Math.sin(angle) * pullPower;
+                        }
+                    }
+                });
+            }
+            return; // Skip normal wandering/bouncing
+        }
+        else if (e.type === 'boss_krawl') {
+            if (e.state === 'orbit') {
+                e.orbitAngle += e.orbitSpeed * dt;
+                e.x = tower.x + Math.cos(e.orbitAngle) * e.orbitRadius;
+                e.y = tower.y + Math.sin(e.orbitAngle) * e.orbitRadius;
+
+                e.mineTimer -= dt;
+                if (e.mineTimer <= 0) {
+                    e.mineTimer = 2.0;
+                    enemies.push({
+                        type: 'mine', x: e.x, y: e.y, vx: 0, vy: 0, hp: 5, maxHp: 5, radius: 15,
+                        mineTimer: 3.0 // 3 seconds before explosion
+                    });
+                }
+
+                if (e.hp < e.maxHp * 0.5 && !e.laserPhaseTriggered) {
+                    e.laserPhaseTriggered = true;
+                    e.state = 'laser_charge';
+                    e.stateTimer = 3.0; // Charge for 3 seconds
+                    // Play warning
+                    waveClearTitle.textContent = "KRAWL: OMEGA LASER INITIATED!";
+                    waveClearTitle.style.color = '#ff0000';
+                    waveClearPanel.classList.remove('hidden');
+                    setTimeout(() => waveClearPanel.classList.add('hidden'), 2000);
+                }
+            } else if (e.state === 'laser_charge') {
+                e.stateTimer -= dt;
+                e.x += (Math.random() - 0.5) * 6; // strong shake
+                e.y += (Math.random() - 0.5) * 6;
+                if (e.stateTimer <= 0) {
+                    e.state = 'laser_firing';
+                    e.stateTimer = 5.0; // Fire for 5 seconds
+                }
+            } else if (e.state === 'laser_firing') {
+                e.stateTimer -= dt;
+                let angle = Math.atan2(tower.y - e.y, tower.x - e.x);
+                let distToTower = Math.hypot(tower.x - e.x, tower.y - e.y);
+
+                let hitWall = null;
+                let hitDist = distToTower;
+
+                // Simple Raycast for Wall / RefractWall
+                for (let w of customWalls) {
+                    for (let d = 0; d < distToTower; d += 15) {
+                        let px = e.x + Math.cos(angle) * d;
+                        let py = e.y + Math.sin(angle) * d;
+                        if (px > w.x && px < w.x + w.width && py > w.y && py < w.y + w.height) {
+                            if (w.type === 'Wall' || w.type === 'RefractWall') {
+                                hitWall = w;
+                                hitDist = d;
+                                break;
+                            }
+                        }
+                    }
+                    if (hitWall) break;
+                }
+
+                e.laserLine = { x2: e.x + Math.cos(angle) * hitDist, y2: e.y + Math.sin(angle) * hitDist };
+
+                if (hitWall) {
+                    // Stun the boss
+                    e.state = 'stunned';
+                    e.stateTimer = 6.0; // 6s stun window
+                    e.laserLine = null;
+                    // Heavy visual effect for successful stun
+                    for (let p = 0; p < 40; p++) particles.push({ x: e.x, y: e.y, vx: (Math.random() - 0.5) * 600, vy: (Math.random() - 0.5) * 600, life: 1.5, size: 4, color: '#00ffff', type: 'sparkle' });
+                    particles.push({ x: e.x, y: e.y, vx: 0, vy: 0, life: 1.0, size: 150, color: '#00ffff', type: 'flash' });
+                } else {
+                    // Damage tower continuously 
+                    // To do this simply, we will decrease playerGold or spawn invisible enemies that tick danger
+                    if (Math.random() < 0.2) enemies.push({ type: 'laser_tick_dummy', x: -100, y: -100, hp: 1, maxHp: 1, radius: 0, timer: 0.1 });
+                }
+
+                if (e.state === 'laser_firing' && e.stateTimer <= 0) {
+                    e.state = 'orbit';
+                    e.laserLine = null;
+                }
+            } else if (e.state === 'stunned') {
+                e.stateTimer -= dt;
+                e.laserLine = null;
+                if (e.stateTimer <= 0) {
+                    e.state = 'orbit';
+                    e.laserPhaseTriggered = false; // Allows re-trigger if he stays under 50%
+                }
+            }
+            // NO return here, let it pass to collision block
+        }
+        else if (e.type === 'boss_mother_hive') {
+            if (e.state === 'summoning') {
+                // 천천히 타워를 향해 접근
+                let angle = Math.atan2(tower.y - e.y, tower.x - e.x);
+                e.x += Math.cos(angle) * e.baseSpeed * dt;
+                e.y += Math.sin(angle) * e.baseSpeed * dt;
+
+                e.summonTimer -= dt;
+                if (e.summonTimer <= 0) {
+                    e.summonTimer = 3.0; // 3초마다 잡몹 소환
+                    let types = ['red', 'bomber', 'parasite'];
+                    let t = types[Math.floor(Math.random() * types.length)];
+                    let a = angle + (Math.random() > 0.5 ? 1.5 : -1.5); // 옆구리에서 스폰
+                    spawnAnomalyEnemy(t, e.x + Math.cos(a) * 50, e.y + Math.sin(a) * 50, angle, 120);
+                }
+
+                // 필드 위 모든 잡몹 수 체크 (자신과 광선 등 제외)
+                let minionCount = enemies.filter(m => !m.dead && !m.type.startsWith('boss') && m.type !== 'mine' && m.type !== 'laser_tick_dummy' && m.type !== 'blackhole_effect').length;
+                if (minionCount > 10) {
+                    e.state = 'sucking';
+                    e.stateTimer = 5.0; // 5초간 블랙홀 흡입기 가동
+                    e.minionsEaten = 0;
+                    waveClearTitle.textContent = "MOTHER HIVE IS DEVOURING!";
+                    waveClearTitle.style.color = '#ff00ff';
+                    waveClearPanel.classList.remove('hidden');
+                    setTimeout(() => waveClearPanel.classList.add('hidden'), 2000);
+                }
+            } else if (e.state === 'sucking') {
+                e.stateTimer -= dt;
+                // 빨아들이기: 모든 minion을 자신에게로 당김. 닿으면 제거하고 스택.
+                enemies.forEach(m => {
+                    if (!m.dead && !m.type.startsWith('boss') && m.type !== 'mine' && m.type !== 'laser_tick_dummy' && m.type !== 'blackhole_effect') {
+                        let dist = Math.hypot(e.x - m.x, e.y - m.y);
+                        if (dist < e.radius) {
+                            m.dead = true;
+                            e.minionsEaten++;
+                            for (let p = 0; p < 10; p++) particles.push({ x: e.x, y: e.y, vx: (Math.random() - 0.5) * 200, vy: (Math.random() - 0.5) * 200, life: 0.8, size: 3, color: '#9370db', type: 'sparkle' });
+                        } else {
+                            let angle = Math.atan2(e.y - m.y, e.x - m.x);
+                            m.x += Math.cos(angle) * 400 * dt; // 강하게 당김
+                            m.y += Math.sin(angle) * 400 * dt;
+                        }
+                    }
+                });
+
+                if (e.stateTimer <= 0) {
+                    e.state = 'nova_firing';
+                    e.stateTimer = 2.0;
+                }
+            } else if (e.state === 'nova_firing') {
+                e.stateTimer -= dt;
+                // 초당 일정량의 스택을 샷으로 변환
+                if (e.minionsEaten > 0 && Math.random() < 0.3) {
+                    e.minionsEaten--;
+                    // 타워를 향해 무작위 확산 탄막 3발 쏘기
+                    let angleToTower = Math.atan2(tower.y - e.y, tower.x - e.x);
+                    for (let i = 0; i < 3; i++) {
+                        let a = angleToTower + (Math.random() - 0.5) * 1.5;
+                        spawnAnomalyEnemy('summon_minion', e.x, e.y, a, 300);
+                    }
+                }
+                if (e.stateTimer <= 0 || e.minionsEaten <= 0) {
+                    e.state = 'summoning';
+                    e.minionsEaten = 0;
+                }
+            }
+            // NO return here
+        }
+        else if (e.type === 'boss_zenith') {
+            if (e.state === 'blinking') {
+                e.stateTimer -= dt;
+                if (e.stateTimer <= 0) {
+                    e.stateTimer = 3.0 + Math.random() * 2.0;
+                    // 블링크 이펙트 (안료 흩뿌림)
+                    for (let p = 0; p < 30; p++) particles.push({ x: e.x, y: e.y, vx: (Math.random() - 0.5) * 300, vy: (Math.random() - 0.5) * 300, life: 1.0, size: 4, color: '#4682b4', type: 'sparkle' });
+                    // 순간이동
+                    let angle = Math.random() * Math.PI * 2;
+                    let dist = 150 + Math.random() * 200;
+                    e.x = tower.x + Math.cos(angle) * dist;
+                    e.y = tower.y + Math.sin(angle) * dist;
+                    // 도착 이펙트
+                    for (let p = 0; p < 30; p++) particles.push({ x: e.x, y: e.y, vx: (Math.random() - 0.5) * 300, vy: (Math.random() - 0.5) * 300, life: 1.0, size: 4, color: '#00ffff', type: 'sparkle' });
+                }
+            }
+            // 전역 탄환 감속 효과 (Anchor 패시브와 유사) - 총알 반복문에서 처리할 수도 있고, 게임 루프 상위에서 할 수도 있음.
+            // 여기서는 패시브 실드 깜빡임 연출 시간
+            e.shieldPulse += dt;
+
+            // NO return here
+        }
+        else if (e.type === 'boss_labyrinth') {
+            e.rotation += e.rotationSpeed * dt;
+
+            e.nullifierTimer -= dt;
+            if (e.nullifierTimer <= 0) {
+                e.nullifierTimer = 15.0; // Every 15s
+
+                waveClearTitle.textContent = "WALL PURGE PROTOCOL!";
+                waveClearTitle.style.color = '#ff0000';
+                document.querySelector('#wave-clear-panel h2').style.display = 'none';
+                document.querySelector('#wave-clear-panel .panel-buttons').style.display = 'none';
+                waveClearPanel.classList.remove('hidden');
+                setTimeout(() => { if (gameState === 'playing') waveClearPanel.classList.add('hidden'); }, 2000);
+
+                // Destroy all custom walls
+                customWalls.forEach(w => {
+                    for (let p = 0; p < 15; p++) particles.push({ x: w.x + Math.random() * w.width, y: w.y + Math.random() * w.height, vx: (Math.random() - 0.5) * 300, vy: (Math.random() - 0.5) * 300, life: 1.0, size: 5, color: '#ff0000', type: 'sparkle' });
+                });
+                customWalls = [];
+            }
+
+            e.pulseTimer -= dt;
+            if (e.pulseTimer <= 0 && e.subCoresList.some(sc => sc.active)) {
+                e.pulseTimer = 5.0;
+                // Local entrance: (0, 180). Convert to global:
+                let cos = Math.cos(e.rotation);
+                let sin = Math.sin(e.rotation);
+                let ex = e.x - 180 * sin;
+                let ey = e.y + 180 * cos;
+
+                spawnAnomalyEnemy('bomber', ex, ey, e.rotation + Math.PI / 2, 100);
+            }
+        }
+        else if (e.type === 'laser_tick_dummy') {
+            e.timer -= dt;
+            if (e.timer <= 0) e.dead = true;
+            return;
+        }
+        else if (e.type === 'mine') {
+            e.mineTimer -= dt;
+            if (e.mineTimer <= 0) {
+                e.dead = true;
+                // Explodes into 8 tiny bullets
+                for (let i = 0; i < 12; i++) {
+                    let a = (Math.PI * 2 / 12) * i;
+                    spawnAnomalyEnemy('summon_minion', e.x, e.y, a, 100);
+                }
+                for (let p = 0; p < 20; p++) particles.push({ x: e.x, y: e.y, vx: (Math.random() - 0.5) * 300, vy: (Math.random() - 0.5) * 300, life: 0.8, size: 4, color: '#ff4455', type: 'sparkle' });
+                particles.push({ x: e.x, y: e.y, vx: 0, vy: 0, life: 0.5, size: 70, color: '#ffaa00', type: 'flash' });
+            }
+            // NO return here so it can be destroyed by bullets
+        }
+
+        // Base movement
+        e.x += e.vx * dt;
+        e.y += e.vy * dt;
 
         // Bounce off edges (only if moving AWAY from center)
-        if (e.x < 0 && e.vx < 0) e.vx *= -1;
-        if (e.x > canvas.width && e.vx > 0) e.vx *= -1;
-        if (e.y < 0 && e.vy < 0) e.vy *= -1;
-        if (e.y > canvas.height && e.vy > 0) e.vy *= -1;
+        let minX = isTestMode ? canvas.width / 2 - canvas.width : 0;
+        let maxX = isTestMode ? canvas.width / 2 + canvas.width : canvas.width;
+        let minY = isTestMode ? canvas.height / 2 - canvas.height : 0;
+        let maxY = isTestMode ? canvas.height / 2 + canvas.height : canvas.height;
+
+        if (e.x < minX && e.vx < 0) e.vx *= -1;
+        if (e.x > maxX && e.vx > 0) e.vx *= -1;
+        if (e.y < minY && e.vy < 0) e.vy *= -1;
+        if (e.y > maxY && e.vy > 0) e.vy *= -1;
 
         bullets.forEach((b, j) => {
             let dist = Math.hypot(e.x - b.x, e.y - b.y);
-            if (b.active !== false && dist < e.radius + b.radius) {
+            let hitRadius = e.hasShield ? e.radius + 5 : e.radius; // Shield is rendered slightly larger
+            if (e.type === 'boss_labyrinth') hitRadius = 300; // Big bound box early-out radius
+
+            if (b.active !== false && dist < hitRadius + b.radius) {
                 // 자신이 태어났을 때 이미 타격했던 부모 몬스터는 분열 파편이 무시합니다 (다단히트 방지)
                 if (b.ignoredEnemies && b.ignoredEnemies.has(e)) return;
 
-                // Elite Monster (T4) Armor Reflection Logic
+                // Boss Labyrinth Collision Logic
+                if (e.type === 'boss_labyrinth') {
+                    // 1. Transform bullet to Boss's Local Space (reverse rotation)
+                    let dx = b.x - e.x;
+                    let dy = b.y - e.y;
+                    let cos = Math.cos(-e.rotation);
+                    let sin = Math.sin(-e.rotation);
+                    let lx = dx * cos - dy * sin;
+                    let ly = dx * sin + dy * cos;
+                    let lvx = b.vx * cos - b.vy * sin;
+                    let lvy = b.vx * sin + b.vy * cos;
+
+                    let hitWall = false, hitSubCore = null;
+                    let hasActiveSubcores = e.subCoresList.some(sc => sc.active);
+                    let activeWalls = e.localWalls.concat(hasActiveSubcores ? e.shieldWalls : []);
+
+                    // 2. Local Wall Check
+                    for (let w of activeWalls) {
+                        let testX = lx;
+                        let testY = ly;
+
+                        if (lx < w.x) testX = w.x;
+                        else if (lx > w.x + w.w) testX = w.x + w.w;
+                        if (ly < w.y) testY = w.y;
+                        else if (ly > w.y + w.h) testY = w.y + w.h;
+
+                        let distX = lx - testX;
+                        let distY = ly - testY;
+
+                        if (Math.hypot(distX, distY) <= b.radius) {
+                            hitWall = true;
+                            // Bounce using AABB resolution in local space
+                            let dLeft = (lx + b.radius) - w.x;
+                            let dRight = (w.x + w.w) - (lx - b.radius);
+                            let dTop = (ly + b.radius) - w.y;
+                            let dBottom = (w.y + w.h) - (ly - b.radius);
+
+                            let minD = Math.min(dLeft, dRight, dTop, dBottom);
+                            if (minD === dLeft) { lvx = -Math.abs(lvx); lx = w.x - b.radius; }
+                            else if (minD === dRight) { lvx = Math.abs(lvx); lx = w.x + w.w + b.radius; }
+                            else if (minD === dTop) { lvy = -Math.abs(lvy); ly = w.y - b.radius; }
+                            else if (minD === dBottom) { lvy = Math.abs(lvy); ly = w.y + w.h + b.radius; }
+                            break;
+                        }
+                    }
+
+                    // 3. Resolve Hit
+                    if (hitWall) {
+                        let cos2 = Math.cos(e.rotation);
+                        let sin2 = Math.sin(e.rotation);
+                        b.vx = lvx * cos2 - lvy * sin2;
+                        b.vy = lvx * sin2 + lvy * cos2;
+                        b.x = e.x + (lx * cos2 - ly * sin2);
+                        b.y = e.y + (lx * sin2 + ly * cos2);
+
+                        for (let p = 0; p < 3; p++) particles.push({ x: b.x, y: b.y, vx: (Math.random() - 0.5) * 100, vy: (Math.random() - 0.5) * 100, life: 0.3, size: 2, color: '#ffd700', type: 'sparkle' });
+                        return; // Done
+                    }
+
+                    // 4. Sub-cores Check
+                    for (let sc of e.subCoresList) {
+                        if (sc.active && Math.hypot(lx - sc.x, ly - sc.y) < sc.radius + b.radius) hitSubCore = sc;
+                    }
+
+                    if (hitSubCore) {
+                        hitSubCore.hp -= (b.damage || 1);
+                        b.active = false;
+                        if (hitSubCore.hp <= 0) {
+                            hitSubCore.active = false;
+                            e.hitFlash = performance.now();
+                            for (let k = 0; k < 8; k++) spawnAnomalyEnemy('summon_minion', e.x, e.y, Math.random() * Math.PI * 2, 100);
+                        }
+                        for (let p = 0; p < 10; p++) particles.push({ x: b.x, y: b.y, vx: (Math.random() - 0.5) * 200, vy: (Math.random() - 0.5) * 200, life: 0.5, size: 3, color: '#00ffff', type: 'sparkle' });
+                        return;
+                    }
+
+                    // 5. Main Core check
+                    if (!hasActiveSubcores && Math.hypot(lx, ly) < e.radius + b.radius) {
+                        e.hp -= (b.damage || 1);
+                        b.active = false;
+                        e.hitFlash = performance.now();
+                        for (let p = 0; p < 10; p++) particles.push({ x: b.x, y: b.y, vx: (Math.random() - 0.5) * 200, vy: (Math.random() - 0.5) * 200, life: 0.5, size: 4, color: '#ff4455', type: 'sparkle' });
+                        if (e.hp <= 0) killEnemy(e);
+                        return;
+                    }
+
+                    return; // Normal general checks explicitly skipped bounds here!
+                }
+
+                // Elite Monster (T4), Tanker, Meteorite Reflection Logic
                 let hitArmor = false;
 
-                if (e.maxHp >= 5 && e.hp > 0) {
+                if (e.type.startsWith('meteorite_')) {
+                    if (performance.now() < e.triggerCooldown) {
+                        hitArmor = true; // Still rotating/cooling down, shield is 360 basically
+                    } else {
+                        let hitAngle = Math.atan2(b.y - e.y, b.x - e.x);
+                        let diff = hitAngle - e.rotation;
+                        diff = Math.atan2(Math.sin(diff), Math.cos(diff));
+
+                        // Check if bullet entered the narrow gap
+                        if (Math.abs(diff) > e.gapAngle) {
+                            hitArmor = true; // Hit outer shell
+                        } else {
+                            // Penetrated the gap! Did it reach the core space?
+                            if (dist < e.radius * 0.45) { // Hit core!
+                                e.triggerCooldown = performance.now() + 8000; // 8 seconds cooldown per jackpot
+                                b.active = false; // Bullet consumed
+                                e.hitFlash = performance.now();
+
+                                // Spawn success particles
+                                for (let p = 0; p < 20; p++) {
+                                    particles.push({
+                                        x: e.x, y: e.y, vx: (Math.random() - 0.5) * 400, vy: (Math.random() - 0.5) * 400,
+                                        life: 1.5, size: 4, color: '#ffffff', type: 'sparkle'
+                                    });
+                                }
+
+                                if (e.type === 'meteorite_nova') {
+                                    for (let k = 0; k < 20; k++) {
+                                        let a = (Math.PI * 2 / 20) * k;
+                                        bullets.push({ x: e.x, y: e.y, vx: Math.cos(a) * 400, vy: Math.sin(a) * 400, radius: 8, damage: Math.max(5, b.damage * 2), active: true, color: '#ff00ff', isFragment: true });
+                                    }
+                                    // 총알 피격 시에도 운석 본체 삭제 및 폭발 효과
+                                    e.dead = true;
+                                    for (let p = 0; p < 15; p++) {
+                                        particles.push({
+                                            x: e.x, y: e.y, vx: (Math.random() - 0.5) * 200, vy: (Math.random() - 0.5) * 200,
+                                            life: 0.8, size: 8, color: '#ff00ff', type: 'flash'
+                                        });
+                                    }
+                                } else if (e.type === 'meteorite_blackhole') {
+                                    // Spawns a persistent blackhole effect dummy enemy
+                                    enemies.push({ type: 'blackhole_effect', x: e.x, y: e.y, hp: 10000, maxHp: 10000, radius: 0, lifeTimer: performance.now() + 4000, vx: 0, vy: 0 });
+                                    // Add portal visual
+                                    portals.push({ x: e.x, y: e.y, life: 1.0, radius: 60, maxRadius: 350, color: '#8a2be2', persistent: true });
+                                } else if (e.type === 'meteorite_treasure') {
+                                    // 잭팟: 사방으로 돈(점수)과 경험치 재화가 50개 폭포처럼 쏟아짐
+                                    for (let k = 0; k < 50; k++) {
+                                        let angle = Math.random() * Math.PI * 2;
+                                        let speed = 150 + Math.random() * 400; // 넓고 무작위하게 퍼짐
+                                        let isXp = Math.random() < 0.2; // 20% 확률로 큰 경험치 덩어리
+                                        dropItems.push({
+                                            x: e.x, y: e.y,
+                                            vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed,
+                                            type: isXp ? 'xp' : 'gold',
+                                            value: isXp ? 50 : 200,
+                                            radius: isXp ? 8 : 6,
+                                            life: 15.0 // 15초 유지 후 사라짐
+                                        });
+                                    }
+                                    e.dead = true;
+                                    for (let p = 0; p < 40; p++) particles.push({ x: e.x, y: e.y, vx: (Math.random() - 0.5) * 500, vy: (Math.random() - 0.5) * 500, life: 2.0, size: 5, color: '#ffd700', type: 'sparkle' });
+                                }
+                            }
+                            // Completely ignore normal hit/bounce checks as the bullet travels through gap or hits core
+                            return;
+                        }
+                    }
+                }
+                else if (e.hasShield) { // Tanker front shield logic
+                    b.passedShields = b.passedShields || new Set();
+                    let recentlyReflected = b.reflectedTimer && performance.now() < b.reflectedTimer;
+                    if (!b.passedShields.has(e) && !recentlyReflected) {
+                        if (dist < e.radius - 20) { // core penetrated
+                            b.passedShields.add(e);
+                        } else {
+                            let hitAngle = Math.atan2(b.y - e.y, b.x - e.x);
+                            let angleToCenter = Math.atan2(tower.y - e.y, tower.x - e.x);
+                            let diff = hitAngle - angleToCenter;
+                            diff = Math.atan2(Math.sin(diff), Math.cos(diff));
+
+                            // 정확한 총알의 부피각도를 반영
+                            let bulletAng = Math.asin(Math.min(1, b.radius / Math.max(1, dist)));
+
+                            if (Math.abs(diff) <= Math.PI / 3 + bulletAng) {
+                                hitArmor = true;
+                            }
+                        }
+                    }
+                }
+                else if (e.maxHp >= 5 && e.hp > 0 && e.type === 'red') {
                     b.passedShields = b.passedShields || new Set();
 
                     // 방패에 막 튕긴 총알은 0.15초 동안 다시 장갑에 부딪히지 않음 (터널링, 다단히트 완벽 방지)
@@ -1252,11 +2490,23 @@ function gameLoop(timestamp) {
                 }
 
                 // If not hit armor, make sure it hits the CORE before damage
-                // 정예 몬스터(maxHp >= 5)는 확대한 코어 크기 사용, 일반 몬스터는 (코어 고정 크기 + 남은 테두리에 맞춰) 히트박스를 설정합니다.
-                let currentVisualRadius = e.maxHp >= 5 ? e.radius : e.radius - ((e.maxHp - e.hp) * 6);
-                let coreRadius = (e.maxHp >= 5) ? Math.max(10, e.radius - 28) : currentVisualRadius;
+                let coreRadius = e.radius; // 기본 히트박스는 몹의 고유 반지름(디자인)과 동일하게 설정합니다.
+
+                // 단, 장갑이 깎여나가는 기본 빨강 몹(red)에 한해서만 체력에 비례한 히트박스 축소를 적용합니다.
+                if (e.type === 'red') {
+                    let currentVisualRadius = e.maxHp >= 5 ? e.radius : e.radius - ((e.maxHp - e.hp) * 6);
+                    coreRadius = (e.maxHp >= 5) ? Math.max(10, e.radius - 28) : currentVisualRadius;
+                }
 
                 if (dist < coreRadius + b.radius) {
+                    // 제니스 보스 직사 투사체 면역 기믹
+                    if (e.type === 'boss_zenith' && !b.isZenithReflected) {
+                        b.active = false;
+                        // 튕겨나가는 작은 불꽃 하나 연출
+                        particles.push({ x: b.x, y: b.y, vx: -b.vx * 0.5, vy: -b.vy * 0.5, life: 0.5, size: 3, color: '#00ffff', type: 'sparkle' });
+                        return; // 스킵해서 체력을 깎지 않음
+                    }
+
                     e.hp -= (b.damage || 1);
                     b.active = false; // Mark for removal
                     e.hitFlash = performance.now(); // 피격 시 하얗게 번쩍이는 타이머
@@ -1301,59 +2551,16 @@ function gameLoop(timestamp) {
                     }
 
                     if (e.hp <= 0) {
-                        e.dead = true;
-                        if (e.type === 'golden_goblin') {
-                            score += 500;
-                            addXP(50); // 엄청난 XP 보상
-                            for (let k = 0; k < 50; k++) {
-                                let angle = Math.random() * Math.PI * 2;
-                                let speed = 200 + Math.random() * 400; // 넓게 퍼짐
-                                particles.push({
-                                    x: e.x, y: e.y,
-                                    vx: Math.cos(angle) * speed,
-                                    vy: Math.sin(angle) * speed,
-                                    life: 1.5,
-                                    size: 3 + Math.random() * 5,
-                                    angle: angle,
-                                    rotSpeed: (Math.random() - 0.5) * 15,
-                                    color: '#ffd700'
-                                });
-                            }
-                        } else {
-                            score++;
-                            killsInWave++;
-                            addXP(1);
-
-                            // Wave Clear Condition
-                            if (killsInWave >= 10) {
-                                showWaveClear();
-                            }
-
-                            // Improved explosive death shards
-                            for (let k = 0; k < 30; k++) {
-                                let angle = Math.random() * Math.PI * 2;
-                                let speed = 100 + Math.random() * 250;
-                                particles.push({
-                                    x: e.x, y: e.y,
-                                    vx: Math.cos(angle) * speed,
-                                    vy: Math.sin(angle) * speed,
-                                    life: 1.0,
-                                    size: 2 + Math.random() * 4,
-                                    angle: angle,
-                                    rotSpeed: (Math.random() - 0.5) * 10
-                                });
-                            }
+                        killEnemy(e);
+                    } else if (e.type === 'mineral_node') {
+                        // 광석 방어 기제: 100 데미지를 받을 때마다 잡몹 1마리 분출
+                        if (e.lastMinedHp - e.hp >= 100) {
+                            e.lastMinedHp = e.hp;
+                            // 소환 (자신을 때린 b.x, b.y 반대 방향이거나 랜덤 방향으로)
+                            let spawnAngle = Math.random() * Math.PI * 2;
+                            spawnAnomalyEnemy('summon_minion', e.x, e.y, spawnAngle, 100);
+                            for (let p = 0; p < 5; p++) particles.push({ x: e.x, y: e.y, vx: (Math.random() - 0.5) * 100, vy: (Math.random() - 0.5) * 100, life: 0.8, size: 3, color: '#8a2be2', type: 'sparkle' });
                         }
-
-                        // Add an explosive flash particle (공통)
-                        particles.push({
-                            x: e.x, y: e.y,
-                            vx: 0, vy: 0,
-                            life: 0.5,
-                            size: e.radius * 2,
-                            type: 'flash',
-                            color: e.type === 'golden_goblin' ? '#ffd700' : '#ffffff'
-                        });
                     }
                 }
             } // Close if (dist < coreRadius + b.radius)
@@ -1375,6 +2582,54 @@ function gameLoop(timestamp) {
     });
     particles = particles.filter(p => p.life > 0);
 
+    // Update Drop Items
+    dropItems.forEach(item => {
+        item.x += item.vx * dt;
+        item.y += item.vy * dt;
+        // Friction to slow them down smoothly
+        item.vx *= 0.95;
+        item.vy *= 0.95;
+        item.life -= dt;
+
+        // Bounce off canvas edges
+        let minX = isTestMode ? canvas.width / 2 - canvas.width : 0;
+        let maxX = isTestMode ? canvas.width / 2 + canvas.width : canvas.width;
+        let minY = isTestMode ? canvas.height / 2 - canvas.height : 0;
+        let maxY = isTestMode ? canvas.height / 2 + canvas.height : canvas.height;
+
+        if (item.x < minX && item.vx < 0) item.vx *= -1;
+        if (item.x > maxX && item.vx > 0) item.vx *= -1;
+        if (item.y < minY && item.vy < 0) item.vy *= -1;
+        if (item.y > maxY && item.vy > 0) item.vy *= -1;
+
+        // 마우스 커서 콜리전 (비벼서 먹기) - 픽업 반경 대략 35px
+        if (!item.collected) {
+            let distToMouse = Math.hypot(item.x - gameMouseX, item.y - gameMouseY);
+            if (distToMouse < 35) {
+                // 수집 이펙트 및 스코어 증가
+                item.collected = true;
+                if (item.type === 'gold') {
+                    playerGold += item.value;
+                    const goldText = document.getElementById('gold-text');
+                    if (goldText) goldText.textContent = `GOLD: ${playerGold}`;
+                    saveProgress();
+                    // 먹는 짤짤이 파티클
+                    particles.push({ x: item.x, y: item.y, vx: 0, vy: -50, life: 0.5, size: 3, color: '#ffd700', type: 'sparkle' });
+                } else if (item.type === 'xp') {
+                    addXP(item.value);
+                    particles.push({ x: item.x, y: item.y, vx: 0, vy: -50, life: 0.5, size: 4, color: '#00ffff', type: 'sparkle' });
+                } else if (item.type === 'eternity_shard') {
+                    playerEternityShards = (typeof playerEternityShards !== 'undefined' ? playerEternityShards : 0) + item.value;
+                    // TODO: Update Shard UI Text Element here when designed
+                    saveProgress();
+                    // 보라색 영롱한 조각 이펙트
+                    for (let i = 0; i < 3; i++) particles.push({ x: item.x, y: item.y, vx: (Math.random() - 0.5) * 100, vy: -50 - Math.random() * 50, life: 0.8, size: 5, color: '#e066ff', type: 'sparkle' });
+                }
+            }
+        }
+    });
+    dropItems = dropItems.filter(item => item.life > 0 && !item.collected);
+
     // Update Portals
     portals.forEach(p => {
         if (p.persistent) {
@@ -1395,12 +2650,26 @@ function gameLoop(timestamp) {
 
 function render() {
     ctx.clearRect(0, 0, canvas.width, canvas.height);
-    // Grid
-    ctx.strokeStyle = 'rgba(0, 255, 255, 0.1)';
-    for (let x = 0; x < canvas.width; x += 50) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, canvas.height); ctx.stroke(); }
-    for (let y = 0; y < canvas.height; y += 50) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(canvas.width, y); ctx.stroke(); }
 
     if (gameState === 'lobby') return;
+
+    if (isTestMode) {
+        ctx.save();
+        ctx.translate(canvas.width / 2, canvas.height / 2);
+        ctx.scale(0.5, 0.5);
+        ctx.translate(-canvas.width / 2, -canvas.height / 2);
+    }
+
+    // Calculate grid drawing bounds
+    let minX = isTestMode ? canvas.width / 2 - canvas.width : 0;
+    let maxX = isTestMode ? canvas.width / 2 + canvas.width : canvas.width;
+    let minY = isTestMode ? canvas.height / 2 - canvas.height : 0;
+    let maxY = isTestMode ? canvas.height / 2 + canvas.height : canvas.height;
+
+    // Grid
+    ctx.strokeStyle = 'rgba(0, 255, 255, 0.1)';
+    for (let x = minX; x < maxX; x += 50) { ctx.beginPath(); ctx.moveTo(x, minY); ctx.lineTo(x, maxY); ctx.stroke(); }
+    for (let y = minY; y < maxY; y += 50) { ctx.beginPath(); ctx.moveTo(minX, y); ctx.lineTo(maxX, y); ctx.stroke(); }
 
     // Tower Base
     ctx.strokeStyle = '#0ff';
@@ -1479,66 +2748,450 @@ function render() {
             ctx.stroke();
             ctx.fill();
         } else {
-            // "Red Monster" - Segmented Border (User Image Style)
-            let currentHp = Math.max(0, e.hp);
-            let maxHp = e.maxHp || 1;
-
-            // 1. Inner Red Core & Flash Style
-            // 피격 직후(hitFlash)라면 잠깐 하얗게 빛나게 만듭니다.
             let isFlashing = e.hitFlash && (performance.now() - e.hitFlash < 100);
-            ctx.fillStyle = isFlashing ? '#ffffff' : 'rgba(255, 0, 60, 0.2)';
-            ctx.strokeStyle = isFlashing ? '#ffffff' : '#ff003c';
 
-            if (maxHp >= 5) {
-                // --- 정예 몬스터 (T4) 전용 렌더링 ---
-                // 중앙 고정 코어 그리기
+            if (e.type === 'splitter' || e.type === 'little_splitter') {
+                ctx.strokeStyle = isFlashing ? '#ffffff' : '#ffb6c1';
+                ctx.fillStyle = isFlashing ? '#ffffff' : 'rgba(255, 182, 193, 0.4)';
                 ctx.lineWidth = 3;
+                ctx.beginPath(); ctx.arc(e.x, e.y, e.radius, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+                // Draw 2 dividing nucleus cores making up the slime
+                ctx.fillStyle = '#ff69b4';
+                ctx.beginPath(); ctx.arc(e.x - e.radius * 0.3, e.y, e.radius * 0.3, 0, Math.PI * 2); ctx.fill();
+                ctx.beginPath(); ctx.arc(e.x + e.radius * 0.3, e.y, e.radius * 0.3, 0, Math.PI * 2); ctx.fill();
+            } else if (e.type === 'blinker') {
+                ctx.strokeStyle = isFlashing ? '#ffffff' : '#a89f91';
+                ctx.fillStyle = isFlashing ? '#ffffff' : 'rgba(168, 159, 145, 0.4)';
+                ctx.lineWidth = 2;
                 ctx.beginPath();
-                let coreDrawRadius = Math.max(10, e.radius - 28);
-                ctx.arc(e.x, e.y, coreDrawRadius, 0, Math.PI * 2);
-                ctx.fill();
-                ctx.stroke();
-
-                // 등분된 완강한 회색 철벽 테두리 그리기
-                let totalArcs = maxHp;
-                let arcSpan = (Math.PI * 2) / totalArcs;
-                let gapAngle = arcSpan * 0.6; // 관통 저격 유도 틈새
-
-                ctx.strokeStyle = '#9e9e9e';
-                ctx.lineWidth = 8;
-                let rot = (e.radius * 2.5) + (performance.now() / 1500);
-
-                for (let i = 0; i < maxHp; i++) {
-                    let startAngle = rot + i * arcSpan + gapAngle / 2;
-                    let endAngle = rot + (i + 1) * arcSpan - gapAngle / 2;
-
-                    ctx.beginPath();
-                    ctx.arc(e.x, e.y, e.radius, startAngle, endAngle);
-                    ctx.stroke();
+                ctx.moveTo(e.x, e.y - e.radius); ctx.lineTo(e.x + e.radius, e.y); ctx.lineTo(e.x, e.y + e.radius); ctx.lineTo(e.x - e.radius, e.y);
+                ctx.closePath(); ctx.fill(); ctx.stroke();
+            } else if (e.type === 'tanker') {
+                ctx.strokeStyle = isFlashing ? '#ffffff' : '#4169e1';
+                ctx.fillStyle = isFlashing ? '#ffffff' : 'rgba(65, 105, 225, 0.4)';
+                ctx.lineWidth = 3;
+                ctx.beginPath(); ctx.arc(e.x, e.y, e.radius, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+                // Draw Front Shield Curve
+                let angleToCenter = Math.atan2(tower.y - e.y, tower.x - e.x);
+                ctx.strokeStyle = '#00ffff'; ctx.lineWidth = 6;
+                ctx.beginPath(); ctx.arc(e.x, e.y, e.radius + 5, angleToCenter - Math.PI / 3, angleToCenter + Math.PI / 3); ctx.stroke();
+                ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 2;
+                ctx.beginPath(); ctx.arc(e.x, e.y, e.radius + 5, angleToCenter - Math.PI / 3, angleToCenter + Math.PI / 3); ctx.stroke();
+            } else if (e.type === 'summoner' || e.type === 'summon_minion') {
+                ctx.strokeStyle = isFlashing ? '#ffffff' : '#9370db';
+                ctx.fillStyle = isFlashing ? '#ffffff' : 'rgba(147, 112, 219, 0.4)';
+                ctx.lineWidth = e.type === 'summon_minion' ? 2 : 4;
+                ctx.beginPath(); ctx.arc(e.x, e.y, e.radius, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+                if (e.type === 'summoner') { // pulsing aura
+                    ctx.strokeStyle = '#dda0dd'; ctx.lineWidth = 1;
+                    ctx.beginPath(); ctx.arc(e.x, e.y, e.radius + Math.sin(performance.now() / 200) * 10, 0, Math.PI * 2); ctx.stroke();
                 }
-            } else {
-                // --- 일반 레드 몬스터 (T1, T2, T3) 전용 렌더링 ---
-                // 중앙 고정 코어 그리기 (항상 1개 존재)
+            } else if (e.type === 'zigzagger') {
+                ctx.strokeStyle = isFlashing ? '#ffffff' : '#00fa9a';
+                ctx.fillStyle = isFlashing ? '#ffffff' : 'rgba(0, 250, 154, 0.4)';
                 ctx.lineWidth = 3;
                 ctx.beginPath();
-                // T2/T3 몬스터의 고정 코어 크기 (테두리 겹 수가 가장 많을 때 안쪽 공간을 차지함)
-                let baseCoreRadius = Math.max(8, e.radius - (maxHp * 6));
-                ctx.arc(e.x, e.y, baseCoreRadius, 0, Math.PI * 2);
-                ctx.fill();
+                let pts = 5;
+                for (let i = 0; i < pts * 2; i++) {
+                    let r = (i % 2 === 0) ? e.radius : e.radius * 0.5;
+                    let a = (Math.PI * 2 / (pts * 2)) * i + (performance.now() / 500);
+                    if (i === 0) ctx.moveTo(e.x + Math.cos(a) * r, e.y + Math.sin(a) * r);
+                    else ctx.lineTo(e.x + Math.cos(a) * r, e.y + Math.sin(a) * r);
+                }
+                ctx.closePath(); ctx.fill(); ctx.stroke();
+            } else if (e.type === 'parasite') {
+                ctx.strokeStyle = isFlashing ? '#ffffff' : '#32cd32';
+                ctx.fillStyle = isFlashing ? '#ffffff' : 'rgba(50, 205, 50, 0.4)';
+                ctx.lineWidth = 2;
+                ctx.beginPath(); ctx.arc(e.x, e.y, e.radius, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+                // Draw healing cross
+                ctx.beginPath(); ctx.moveTo(e.x - 8, e.y); ctx.lineTo(e.x + 8, e.y); ctx.stroke();
+                ctx.beginPath(); ctx.moveTo(e.x, e.y - 8); ctx.lineTo(e.x, e.y + 8); ctx.stroke();
+            } else if (e.type === 'phantom') {
+                let alpha = e.isPhantom ? 0.1 : 0.6;
+                ctx.strokeStyle = isFlashing ? '#ffffff' : `rgba(220, 220, 220, ${alpha + 0.3})`;
+                ctx.fillStyle = isFlashing ? '#ffffff' : `rgba(220, 220, 220, ${alpha})`;
+                ctx.lineWidth = 2;
+                ctx.beginPath(); ctx.arc(e.x, e.y, e.radius, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+                if (e.isPhantom) {
+                    ctx.shadowBlur = 10; ctx.shadowColor = '#dcdcdc';
+                    ctx.stroke(); ctx.shadowBlur = 0;
+                }
+            } else if (e.type === 'magnetizer') {
+                ctx.strokeStyle = isFlashing ? '#ffffff' : '#4682b4';
+                ctx.fillStyle = isFlashing ? '#ffffff' : 'rgba(70, 130, 180, 0.4)';
+                ctx.lineWidth = 4;
+                ctx.beginPath(); ctx.arc(e.x, e.y, e.radius, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+                // Magnetic field force line around
+                ctx.strokeStyle = `rgba(70, 130, 180, ${0.1 + Math.abs(Math.sin(performance.now() / 300)) * 0.2})`;
+                ctx.beginPath(); ctx.arc(e.x, e.y, Math.max(0, e.magnetRadius || 250), 0, Math.PI * 2); ctx.stroke();
+            } else if (e.type === 'bomber') {
+                // 부르르 떨 때는 블링크 속도를 엄청나게 빠르게 처리
+                let extraPulse = e.isTrembling ? performance.now() / 50 : performance.now() / 100;
+                let blinkRate = Math.abs(Math.sin(extraPulse));
+
+                ctx.strokeStyle = isFlashing ? '#ffffff' : '#ff4500';
+                ctx.fillStyle = isFlashing ? '#ffffff' : `rgba(255, ${69 + (e.isTrembling ? 100 * blinkRate : 0)}, ${e.isTrembling ? 100 * blinkRate : 0}, 0.4)`;
+
+                ctx.lineWidth = 3 + (e.isTrembling ? Math.random() * 4 : 0);
+                if (e.isTrembling) {
+                    ctx.shadowBlur = 20 * blinkRate;
+                    ctx.shadowColor = '#ff4500';
+                }
+                ctx.beginPath(); ctx.arc(e.x, e.y, e.radius, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+
+                // Bomb fuse/core blinking (코어도 크레센도)
+                ctx.fillStyle = `rgba(255, 255, 0, ${blinkRate})`;
+                ctx.beginPath(); ctx.arc(e.x, e.y, e.radius * (0.5 + (e.isTrembling ? blinkRate * 0.2 : 0)), 0, Math.PI * 2); ctx.fill();
+                ctx.shadowBlur = 0; // 빛번짐 초기화
+            } else if (e.type === 'chameleon') {
+                // 탄환, 파티클(빛원) 등과의 거리 계산
+                let minDist = Math.hypot(tower.x - e.x, tower.y - e.y); // 일단 중앙 타워와의 거리
+                for (let b of bullets) { let d = Math.hypot(b.x - e.x, b.y - e.y); if (d < minDist) minDist = d; }
+                for (let p of particles) { let d = Math.hypot(p.x - e.x, p.y - e.y); if (d < minDist) minDist = d; }
+
+                // 빛원(탄환/파티클 등)이 120px 이내로 들어오면 실루엣이 보이기 시작. (hitFlash 시엔 100% 보임)
+                let visibility = isFlashing ? 1.0 : Math.max(0, 1.0 - (minDist / 120));
+
+                if (visibility > 0.05 || isFlashing) {
+                    ctx.strokeStyle = `rgba(255, 255, 255, ${visibility})`;
+                    ctx.fillStyle = `rgba(180, 255, 255, ${visibility * 0.4})`;
+                    ctx.lineWidth = 3;
+                    ctx.beginPath(); ctx.arc(e.x, e.y, e.radius, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+                }
+            } else if (e.type === 'anchor') {
+                ctx.strokeStyle = isFlashing ? '#ffffff' : '#4a4a4a';
+                ctx.fillStyle = isFlashing ? '#ffffff' : 'rgba(74, 74, 74, 0.4)';
+                ctx.lineWidth = 4;
+
+                // 무거운 닻 / 포탑 사각형 모양
+                ctx.beginPath();
+                ctx.rect(e.x - e.radius, e.y - e.radius, e.radius * 2, e.radius * 2);
+                ctx.moveTo(e.x - e.radius, e.y - e.radius); ctx.lineTo(e.x + e.radius, e.y + e.radius);
+                ctx.moveTo(e.x + e.radius, e.y - e.radius); ctx.lineTo(e.x - e.radius, e.y + e.radius);
+                ctx.fill(); ctx.stroke();
+
+                // 주변에 뿜어내는 강력한 중장력 (감속 오라 파동)
+                let waveRadius = (performance.now() % 1500) / 1500; // 0 ~ 1 반복
+                ctx.strokeStyle = `rgba(150, 150, 150, ${1.0 - waveRadius})`;
+                ctx.beginPath(); ctx.arc(e.x, e.y, e.radius + 30 + (waveRadius * 150), 0, Math.PI * 2); ctx.stroke();
+            } else if (e.type === 'incubator') {
+                let pulse = Math.abs(Math.sin(performance.now() / 200));
+                ctx.strokeStyle = isFlashing ? '#ffffff' : '#a0522d';
+                ctx.fillStyle = isFlashing ? '#ffffff' : `rgba(160, 82, 45, ${0.4 + (e.isTrembling ? 0.4 : 0)})`;
+                ctx.lineWidth = 3 + (e.isTrembling ? Math.random() * 3 : 0);
+                ctx.beginPath(); ctx.arc(e.x, e.y, e.radius, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+                // Draw multiple internal egg cores corresponding to level
+                ctx.fillStyle = '#ff8c00';
+                for (let k = 0; k < e.maxHp; k++) {
+                    let a = (Math.PI * 2 / e.maxHp) * k + (performance.now() / 1000);
+                    let dist = e.radius * 0.5 * (e.isTrembling ? 1.2 : 1);
+                    ctx.beginPath(); ctx.arc(e.x + Math.cos(a) * dist, e.y + Math.sin(a) * dist, 6 + pulse * 2 + (e.isTrembling ? Math.random() * 2 : 0), 0, Math.PI * 2); ctx.fill();
+                }
+            } else if (e.type === 'mineral_node') {
+                ctx.strokeStyle = isFlashing ? '#ffffff' : '#8a2be2';
+                ctx.fillStyle = isFlashing ? '#ffffff' : 'rgba(138, 43, 226, 0.5)';
+                ctx.lineWidth = 4;
+
+                // Draw Crystal Shape
+                ctx.beginPath();
+                for (let i = 0; i < 6; i++) {
+                    let a = (Math.PI * 2 / 6) * i;
+                    let r = i % 2 === 0 ? e.radius : e.radius * 0.7;
+                    if (i === 0) ctx.moveTo(e.x + Math.cos(a) * r, e.y + Math.sin(a) * r);
+                    else ctx.lineTo(e.x + Math.cos(a) * r, e.y + Math.sin(a) * r);
+                }
+                ctx.closePath();
+                ctx.fill(); ctx.stroke();
+
+                // Draw inner core representing HP left
+                let hpRatio = Math.max(0, e.hp / e.maxHp);
+                ctx.fillStyle = `rgba(255, 100, 255, ${0.5 + Math.sin(performance.now() / 300) * 0.2})`;
+                ctx.beginPath(); ctx.arc(e.x, e.y, e.radius * 0.5 * hpRatio, 0, Math.PI * 2); ctx.fill();
+
+            } else if (e.type.startsWith('meteorite_')) {
+                let isOnCooldown = performance.now() < e.triggerCooldown;
+                let color = e.type === 'meteorite_nova' ? '#ff00ff' : e.type === 'meteorite_blackhole' ? '#8a2be2' : '#ffd700';
+
+                // Draw inner Core
+                ctx.fillStyle = isFlashing ? '#ffffff' : color;
+                ctx.beginPath(); ctx.arc(e.x, e.y, e.radius * 0.45, 0, Math.PI * 2); ctx.fill();
+
+                // Draw Outer Shell with Gap
+                ctx.strokeStyle = isOnCooldown ? '#555555' : color;
+                ctx.lineWidth = 10;
+                ctx.lineCap = 'round';
+
+                let startAngle = e.rotation + e.gapAngle;
+                let endAngle = e.rotation + (Math.PI * 2) - e.gapAngle;
+
+                ctx.beginPath();
+                // If on cooldown, shell is completely closed
+                if (isOnCooldown) {
+                    ctx.arc(e.x, e.y, e.radius, 0, Math.PI * 2);
+                } else {
+                    ctx.arc(e.x, e.y, e.radius, startAngle, endAngle);
+                }
                 ctx.stroke();
 
-                // 2. 바깥쪽 테두리 그리기 (체력이 1보다 클 때만, 즉 추가 테두리가 있을 때만 위로 겹쳐서 그림)
-                if (currentHp > 1) {
-                    for (let i = 0; i < currentHp - 1; i++) {
+                // Draw some aura if it's ready
+                if (!isOnCooldown) {
+                    ctx.strokeStyle = `rgba(${e.type === 'meteorite_nova' ? '255,0,255' : e.type === 'meteorite_blackhole' ? '138,43,226' : '255,215,0'}, ${0.2 + Math.abs(Math.sin(performance.now() / 200)) * 0.2})`;
+                    ctx.lineWidth = 2;
+                    ctx.beginPath(); ctx.arc(e.x, e.y, e.radius + 15, 0, Math.PI * 2); ctx.stroke();
+                }
+            } else if (e.type === 'boss_krawl') {
+                // Boss Krawl Render
+                let isStunned = e.state === 'stunned';
+                ctx.strokeStyle = isFlashing ? '#ffffff' : (isStunned ? '#00ffff' : '#ff4455');
+                ctx.fillStyle = isFlashing ? '#ffffff' : (isStunned ? 'rgba(0, 255, 255, 0.4)' : 'rgba(255, 68, 85, 0.7)');
+                ctx.lineWidth = isStunned ? 2 : 6;
+                // Base Body
+                ctx.beginPath(); ctx.arc(e.x, e.y, e.radius, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+
+                // Orbiting Rings
+                if (!isStunned) {
+                    ctx.strokeStyle = '#ffa07a'; ctx.lineWidth = 2;
+                    let angleSpeed = performance.now() / 500;
+                    ctx.beginPath(); ctx.ellipse(e.x, e.y, e.radius * 1.5, e.radius * 0.5, angleSpeed, 0, Math.PI * 2); ctx.stroke();
+                    ctx.beginPath(); ctx.ellipse(e.x, e.y, e.radius * 1.5, e.radius * 0.5, -angleSpeed, 0, Math.PI * 2); ctx.stroke();
+                }
+
+                // Laser Charge Effect
+                if (e.state === 'laser_charge') {
+                    let pulse = Math.abs(Math.sin(performance.now() / 50)) * 50;
+                    ctx.fillStyle = `rgba(255, 0, 0, 0.5)`;
+                    ctx.beginPath(); ctx.arc(e.x, e.y, e.radius + pulse, 0, Math.PI * 2); ctx.fill();
+                    // Draw Line of sight
+                    ctx.strokeStyle = 'rgba(255, 0, 0, 0.3)'; ctx.lineWidth = 5;
+                    ctx.beginPath(); ctx.moveTo(e.x, e.y); ctx.lineTo(tower.x, tower.y); ctx.stroke();
+                }
+
+                // Laser Firing Effect
+                if (e.state === 'laser_firing' && e.laserLine) {
+                    let shake = Math.random() * 6 - 3;
+                    ctx.strokeStyle = '#ff0000'; ctx.lineWidth = 15 + Math.random() * 5;
+                    ctx.beginPath(); ctx.moveTo(e.x, e.y); ctx.lineTo(e.laserLine.x2 + shake, e.laserLine.y2 + shake); ctx.stroke();
+                    ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 6;
+                    ctx.beginPath(); ctx.moveTo(e.x, e.y); ctx.lineTo(e.laserLine.x2 + shake, e.laserLine.y2 + shake); ctx.stroke();
+
+                    // Endpoint burst
+                    ctx.fillStyle = '#ffaa00'; ctx.beginPath(); ctx.arc(e.laserLine.x2, e.laserLine.y2, 30 + Math.random() * 20, 0, Math.PI * 2); ctx.fill();
+                }
+
+                // Stunned Effect
+                if (isStunned) {
+                    ctx.fillStyle = '#00ffff'; ctx.font = "bold 20px 'Orbitron'"; ctx.textAlign = "center";
+                    ctx.fillText("STUNNED!", e.x, e.y - e.radius - 15);
+                }
+
+            } else if (e.type === 'boss_mother_hive') {
+                ctx.strokeStyle = isFlashing ? '#ffffff' : '#9370db';
+                ctx.fillStyle = isFlashing ? '#ffffff' : 'rgba(147, 112, 219, 0.4)';
+                ctx.lineWidth = 5;
+                ctx.beginPath(); ctx.arc(e.x, e.y, e.radius, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+
+                // Internal egg sacs
+                ctx.fillStyle = '#32cd32';
+                for (let k = 0; k < 6; k++) {
+                    let a = (Math.PI * 2 / 6) * k + (performance.now() / 1500);
+                    let dist = e.radius * 0.5;
+                    ctx.beginPath(); ctx.arc(e.x + Math.cos(a) * dist, e.y + Math.sin(a) * dist, 12 + Math.sin(performance.now() / 200) * 3, 0, Math.PI * 2); ctx.fill();
+                }
+
+                // Sucking effect
+                if (e.state === 'sucking') {
+                    ctx.strokeStyle = 'rgba(255, 0, 255, 0.3)';
+                    ctx.lineWidth = 8;
+                    ctx.beginPath(); ctx.arc(e.x, e.y, e.radius + 30 + (Math.random() * 10), 0, Math.PI * 2); ctx.stroke();
+                }
+
+                // Nova effect
+                if (e.state === 'nova_firing') {
+                    ctx.strokeStyle = '#ffffff';
+                    ctx.lineWidth = 4;
+                    ctx.setLineDash([10, 5]);
+                    ctx.beginPath(); ctx.arc(e.x, e.y, e.radius + 40, performance.now() / 100, performance.now() / 100 + Math.PI * 2); ctx.stroke();
+                    ctx.setLineDash([]);
+                }
+
+                ctx.fillStyle = '#ff00ff'; ctx.font = "bold 16px 'Orbitron'"; ctx.textAlign = "center";
+                ctx.fillText(`M. EATEN: ${e.minionsEaten}`, e.x, e.y - e.radius - 15);
+
+            } else if (e.type === 'boss_zenith') {
+                ctx.strokeStyle = isFlashing ? '#ffffff' : '#4682b4';
+                ctx.fillStyle = isFlashing ? '#ffffff' : 'rgba(70, 130, 180, 0.6)';
+                ctx.lineWidth = 4;
+
+                // Diamond shape
+                ctx.beginPath();
+                ctx.moveTo(e.x, e.y - e.radius);
+                ctx.lineTo(e.x + e.radius, e.y);
+                ctx.lineTo(e.x, e.y + e.radius);
+                ctx.lineTo(e.x - e.radius, e.y);
+                ctx.closePath();
+                ctx.fill(); ctx.stroke();
+
+                // Inner core
+                ctx.fillStyle = '#00ffff';
+                ctx.beginPath(); ctx.arc(e.x, e.y, e.radius * 0.3, 0, Math.PI * 2); ctx.fill();
+
+                // Zenith Shield
+                if (e.hasShield) {
+                    let pulseRadius = Math.abs(Math.sin(e.shieldPulse * 3)) * 5;
+                    ctx.strokeStyle = 'rgba(0, 255, 255, 0.8)';
+                    ctx.lineWidth = 3;
+                    ctx.beginPath();
+                    ctx.arc(e.x, e.y, e.radius + 15 + pulseRadius, 0, Math.PI * 2);
+                    ctx.stroke();
+
+                    // Shield visual health or indicator
+                    ctx.fillStyle = 'rgba(0, 255, 255, 0.2)';
+                    ctx.fill();
+                }
+
+            } else if (e.type === 'boss_labyrinth') {
+                ctx.save();
+                ctx.translate(e.x, e.y);
+                ctx.rotate(e.rotation);
+
+                let isFlashing = e.hitFlash && (performance.now() - e.hitFlash < 100);
+                let hasActiveSubcores = e.subCoresList.some(sc => sc.active);
+
+                // Draw Local Walls (Shell & Baffles)
+                ctx.fillStyle = isFlashing ? '#ffffff' : 'rgba(20,20,30,0.95)';
+                ctx.strokeStyle = '#ffd700'; // Golden labyrinth walls
+                ctx.lineWidth = 4;
+                for (let w of e.localWalls) {
+                    ctx.fillRect(w.x, w.y, w.w, w.h);
+                    ctx.strokeRect(w.x, w.y, w.w, w.h);
+                }
+
+                // Draw Shield Walls
+                if (hasActiveSubcores) {
+                    ctx.fillStyle = 'rgba(255, 0, 0, 0.2)';
+                    ctx.strokeStyle = '#ff0000';
+                    ctx.lineWidth = 3;
+                    for (let w of e.shieldWalls) {
+                        ctx.fillRect(w.x, w.y, w.w, w.h);
+                        // Add warning hash lines
+                        ctx.save();
                         ctx.beginPath();
-                        // 6px 간격으로 바깥쪽에 테두리 추가
-                        let r = baseCoreRadius + ((i + 1) * 6);
-                        ctx.arc(e.x, e.y, r, 0, Math.PI * 2);
-                        ctx.stroke();
+                        ctx.rect(w.x, w.y, w.w, w.h);
+                        ctx.clip();
+                        ctx.strokeStyle = 'rgba(255, 0, 0, 0.5)';
+                        ctx.lineWidth = 2;
+                        for (let i = -w.w - w.h; i < w.w + w.h; i += 10) {
+                            ctx.beginPath(); ctx.moveTo(w.x + i, w.y); ctx.lineTo(w.x + i + w.h, w.y + w.h); ctx.stroke();
+                        }
+                        ctx.restore();
+                        ctx.strokeRect(w.x, w.y, w.w, w.h);
                     }
                 }
-            }
-        }
+
+                // Draw Sub-cores
+                for (let sc of e.subCoresList) {
+                    if (!sc.active) {
+                        // Draw empty broken socket
+                        ctx.fillStyle = 'rgba(50,50,50,0.5)'; ctx.strokeStyle = '#333';
+                        ctx.beginPath(); ctx.arc(sc.x, sc.y, sc.radius, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+                        continue;
+                    }
+                    ctx.fillStyle = '#00ffff';
+                    ctx.strokeStyle = '#0088ff';
+                    ctx.lineWidth = 2;
+                    ctx.beginPath(); ctx.arc(sc.x, sc.y, sc.radius, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+
+                    // Pulse effect for subcore
+                    let pulse = Math.sin(performance.now() / 200) * 5;
+                    ctx.strokeStyle = `rgba(0, 255, 255, ${0.5 + Math.sin(performance.now() / 100) * 0.2})`;
+                    ctx.beginPath(); ctx.arc(sc.x, sc.y, sc.radius + 5 + pulse, 0, Math.PI * 2); ctx.stroke();
+                }
+
+                // Draw Main Core
+                ctx.fillStyle = isFlashing ? '#ffffff' : '#ff4455';
+                ctx.strokeStyle = '#cc0000';
+                ctx.lineWidth = 3;
+                ctx.beginPath(); ctx.arc(0, 0, e.radius, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+
+                // Core details (spinning inner shape)
+                ctx.fillStyle = '#ffaa00';
+                let coreAngle = performance.now() / 500;
+                ctx.beginPath(); ctx.arc(Math.cos(coreAngle) * 10, Math.sin(coreAngle) * 10, e.radius / 2, 0, Math.PI * 2); ctx.fill();
+
+                ctx.restore();
+            } else if (e.type === 'mine') {
+                ctx.strokeStyle = isFlashing ? '#ffffff' : '#ffaa00';
+                ctx.fillStyle = isFlashing ? '#ffffff' : 'rgba(255, 170, 0, 0.6)';
+                ctx.lineWidth = 3;
+                let blink = Math.abs(Math.sin(performance.now() / (e.mineTimer > 1.0 ? 200 : 50)));
+                ctx.beginPath(); ctx.arc(e.x, e.y, e.radius + (blink * 5), 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+                // small bomb core
+                ctx.fillStyle = '#ff0000'; ctx.beginPath(); ctx.arc(e.x, e.y, 5, 0, Math.PI * 2); ctx.fill();
+            } else if (e.type === 'laser_tick_dummy') {
+                // Ignore rendering
+            } else {
+                // Default "red" base rendering logic
+                let currentHp = Math.max(0, e.hp);
+                let maxHp = e.maxHp || 1;
+
+                // 1. Inner Red Core & Flash Style
+                // 피격 직후(hitFlash)라면 잠깐 하얗게 빛나게 만듭니다.
+                let isFlashing = e.hitFlash && (performance.now() - e.hitFlash < 100);
+                ctx.fillStyle = isFlashing ? '#ffffff' : 'rgba(255, 0, 60, 0.2)';
+                ctx.strokeStyle = isFlashing ? '#ffffff' : '#ff003c';
+
+                if (maxHp >= 5) {
+                    // --- 정예 몬스터 (T4) 전용 렌더링 ---
+                    // 중앙 고정 코어 그리기
+                    ctx.lineWidth = 3;
+                    ctx.beginPath();
+                    let coreDrawRadius = Math.max(10, e.radius - 28);
+                    ctx.arc(e.x, e.y, coreDrawRadius, 0, Math.PI * 2);
+                    ctx.fill();
+                    ctx.stroke();
+
+                    // 등분된 완강한 회색 철벽 테두리 그리기
+                    let totalArcs = maxHp;
+                    let arcSpan = (Math.PI * 2) / totalArcs;
+                    let gapAngle = arcSpan * 0.6; // 관통 저격 유도 틈새
+
+                    ctx.strokeStyle = '#9e9e9e';
+                    ctx.lineWidth = 8;
+                    let rot = (e.radius * 2.5) + (performance.now() / 1500);
+
+                    for (let i = 0; i < maxHp; i++) {
+                        let startAngle = rot + i * arcSpan + gapAngle / 2;
+                        let endAngle = rot + (i + 1) * arcSpan - gapAngle / 2;
+
+                        ctx.beginPath();
+                        ctx.arc(e.x, e.y, e.radius, startAngle, endAngle);
+                        ctx.stroke();
+                    }
+                } else {
+                    // --- 일반 레드 몬스터 (T1, T2, T3) 전용 렌더링 ---
+                    // 중앙 고정 코어 그리기 (항상 1개 존재)
+                    ctx.lineWidth = 3;
+                    ctx.beginPath();
+                    // T2/T3 몬스터의 고정 코어 크기 (테두리 겹 수가 가장 많을 때 안쪽 공간을 차지함)
+                    let baseCoreRadius = Math.max(8, e.radius - (maxHp * 6));
+                    ctx.arc(e.x, e.y, baseCoreRadius, 0, Math.PI * 2);
+                    ctx.fill();
+                    ctx.stroke();
+
+                    // 2. 바깥쪽 테두리 그리기 (체력이 1보다 클 때만, 즉 추가 테두리가 있을 때만 위로 겹쳐서 그림)
+                    if (currentHp > 1) {
+                        for (let i = 0; i < currentHp - 1; i++) {
+                            ctx.beginPath();
+                            // 6px 간격으로 바깥쪽에 테두리 추가
+                            let r = baseCoreRadius + ((i + 1) * 6);
+                            ctx.arc(e.x, e.y, r, 0, Math.PI * 2);
+                            ctx.stroke();
+                        }
+                    }
+                }
+            } // Close the inner 'else' block for default red
+        } // Close the outer 'else' block for non-golden_goblin
         ctx.restore();
     });
 
@@ -1547,10 +3200,19 @@ function render() {
         if (p.type === 'flash') {
             ctx.fillStyle = p.color || `rgba(255, 255, 255, ${p.life * 0.5})`;
             ctx.beginPath(); ctx.arc(p.x, p.y, p.size * (1 - p.life), 0, Math.PI * 2); ctx.fill();
-        } else if (p.type === 'sparkle') { // 황금 고블린 빛나는 이펙트
+        } else if (p.type === 'sparkle') { // 황금 고블린 및 운석 수집 빛나는 이펙트
             let twinkle = Math.abs(Math.sin(performance.now() / 150));
-            ctx.fillStyle = `rgba(255, 255, 100, ${p.life * twinkle})`;
-            ctx.beginPath(); ctx.arc(p.x, p.y, p.size * (1 + twinkle), 0, Math.PI * 2); ctx.fill();
+            if (p.color) {
+                // If it's a hex or predefined string, parse it or just use globalAlpha
+                ctx.save();
+                ctx.globalAlpha = p.life * twinkle;
+                ctx.fillStyle = p.color;
+                ctx.beginPath(); ctx.arc(p.x, p.y, p.size * (1 + twinkle), 0, Math.PI * 2); ctx.fill();
+                ctx.restore();
+            } else {
+                ctx.fillStyle = `rgba(255, 255, 100, ${p.life * twinkle})`;
+                ctx.beginPath(); ctx.arc(p.x, p.y, p.size * (1 + twinkle), 0, Math.PI * 2); ctx.fill();
+            }
         } else {
             ctx.save();
             ctx.translate(p.x, p.y);
@@ -1563,11 +3225,54 @@ function render() {
                 ctx.fillStyle = `rgba(255, 0, 0, ${p.life})`;
             }
 
-            // Draw shrapnel as small rectangles/lines
+            // Draw shrapnel as small rectangles/lines (v1.1.0 Rollback)
             ctx.fillRect(-p.size, -1, p.size * 2, 2);
             ctx.restore();
         }
     });
+
+    // Drop Items Rendering (마우스 비벼 먹는 아이템들)
+    dropItems.forEach(item => {
+        let blink = Math.abs(Math.sin((performance.now() + item.x) / 150));
+        ctx.save();
+        ctx.translate(item.x, item.y);
+
+        // 아이템 소멸 임박(3초 미만) 시 점멸 효과
+        if (item.life < 3) {
+            ctx.globalAlpha = Math.abs(Math.sin(performance.now() / 50));
+        }
+
+        if (item.type === 'gold') {
+            // 금화(Gold Coin) 모양
+            ctx.fillStyle = '#ffaa00';
+            ctx.strokeStyle = '#fff';
+            ctx.lineWidth = 1;
+            ctx.beginPath(); ctx.arc(0, 0, item.radius, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+            // 반짝임
+            ctx.fillStyle = `rgba(255, 255, 255, ${blink})`;
+            ctx.beginPath(); ctx.arc(-2, -2, item.radius * 0.4, 0, Math.PI * 2); ctx.fill();
+        } else if (item.type === 'xp') {
+            // 경험치(XP) 크리스탈 모양
+            ctx.fillStyle = '#00ffff';
+            ctx.strokeStyle = '#fff';
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.moveTo(0, -item.radius * 1.5);
+            ctx.lineTo(item.radius * 0.8, 0);
+            ctx.lineTo(0, item.radius * 1.5);
+            ctx.lineTo(-item.radius * 0.8, 0);
+            ctx.closePath();
+            ctx.fill(); ctx.stroke();
+            // 반짝임 오라
+            ctx.fillStyle = `rgba(255, 255, 255, ${blink * 0.5})`;
+            ctx.beginPath(); ctx.arc(0, 0, item.radius * 2, 0, Math.PI * 2); ctx.fill();
+        }
+        ctx.restore();
+    });
+
+    if (isTestMode) {
+        ctx.restore();
+    }
 }
 
 // Start
