@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <title>웨이브 밸런스 기획서</title>
+    <style>
+        body {
+            font-family: 'Malgun Gothic', sans-serif;
+            background-color: #f3f2f1;
+            padding: 20px;
+        }
+        .excel-table {
+            border-collapse: collapse;
+            width: 100%;
+            background-color: white;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.2);
+            font-size: 14px;
+        }
+        .excel-table th, .excel-table td {
+            border: 1px solid #dcdcdc;
+            padding: 8px 12px;
+            text-align: center;
+        }
+        .excel-table th {
+            background-color: #f3f2f1;
+            font-weight: bold;
+            color: #333;
+            border-bottom: 2px solid #a6a6a6;
+        }
+        .excel-table tr:hover {
+            background-color: #f9f9f9;
+        }
+        .excel-table td[contenteditable=true] {
+            cursor: text;
+        }
+        .excel-table td[contenteditable=true]:focus {
+            background-color: #e6f2ff;
+            outline: 2px solid #0078d4;
+        }
+        .header {
+            background-color: #0078d4;
+            color: white;
+            padding: 15px;
+            font-size: 18px;
+            font-weight: bold;
+            border-radius: 4px 4px 0 0;
+            margin-bottom: -1px;
+        }
+    </style>
+</head>
+<body>
+
+<div class="header">📈 웨이브 시스템 밸런스 시트</div>
+<table class="excel-table">
+    <thead>
+        <tr>
+            <th>웨이브 (W)</th>
+            <th>스폰 주기 (초)</th>
+            <th>T1 (%) [HP1]</th>
+            <th>T2 (%) [HP2]</th>
+            <th>T3 (%) [HP3/정예]</th>
+            <th>방패 몬스터 (%) [HP2+]</th>
+            <th>황금 고블린 (%) [HP1]</th>
+            <th>자폭 몬스터 (%) [HP2]</th>
+        </tr>
+    </thead>
+    <tbody>
+        <tr><td>1</td><td>5.0</td><td>100</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td></tr>
+        <tr><td>2</td><td>4.5</td><td>60</td><td>0</td><td>0</td><td>30</td><td>0</td><td>0</td></tr>
+        <tr><td>3</td><td>4.0</td><td>60</td><td>0</td><td>0</td><td>30</td><td>2</td><td>10</td></tr>
+        <tr><td>4</td><td>3.6</td><td>60</td><td>20</td><td>0</td><td>30</td><td>5</td><td>0</td></tr>
+        <tr><td>5</td><td>3.2</td><td>30</td><td>50</td><td>0</td><td>30</td><td>5</td><td>0</td></tr>
+        <tr><td>6</td><td>2.8</td><td>0</td><td>57</td><td>20</td><td>15</td><td>8</td><td>0</td></tr>
+        <tr><td>7</td><td>2.4</td><td>0</td><td>35</td><td>40</td><td>15</td><td>10</td><td>0</td></tr>
+        <tr><td>8</td><td>2.0</td><td>0</td><td>15</td><td>60</td><td>15</td><td>10</td><td>0</td></tr>
+        <tr><td>9</td><td>1.7</td><td>0</td><td>0</td><td>65</td><td>20</td><td>15</td><td>0</td></tr>
+        <tr><td>10</td><td>1.4</td><td>0</td><td>0</td><td>60</td><td>20</td><td>20</td><td>0</td></tr>
+        <tr><td>15</td><td>1.0</td><td>0</td><td>0</td><td>55</td><td>20</td><td>25</td><td>0</td></tr>
+        <tr><td>20</td><td>0.8</td><td>0</td><td>0</td><td>50</td><td>20</td><td>30</td><td>0</td></tr>
+    </tbody>
+</table>
+
+</body>
+</html>

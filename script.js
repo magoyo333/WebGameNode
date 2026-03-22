@@ -796,8 +796,8 @@ const WEAPONS = {
                 let finalDamage = 30 * gradeMult;
                 bullets.push({
                     x: tower.x, y: tower.y,
-                    vx: Math.cos(fireAngle) * 800,
-                    vy: Math.sin(fireAngle) * 800,
+                    vx: Math.cos(fireAngle) * 300,
+                    vy: Math.sin(fireAngle) * 300,
                     radius: 20, damage: finalDamage, color: '#00ccff',
                     isChargingBow: true,
                     isDualBowBullet: true,
@@ -836,7 +836,8 @@ const WEAPONS = {
                     vy: Math.sin(fireAngle) * finalSpeed,
                     radius: 8, damage: finalDamage, color: '#00ffff',
                     isChargingBow: true,
-                    isDualBowBullet: true
+                    isDualBowBullet: true,
+                    isFullyCharged: chargeRatio >= 0.95 // 최대 차징 확인용 플래그
                 });
 
                 tower.pulse = 1.2 + (0.8 * chargeRatio);
@@ -1564,7 +1565,7 @@ function showLobby() {
 
 // --- DANGER GAUGE UTILITY ---
 function getDangerCount() {
-    return enemies.reduce((sum, e) => sum + (e.type === 'bomber' ? 5 : 1), 0);
+    return enemies.length;
 }
 
 function updateGaugesUI() {
@@ -1846,35 +1847,54 @@ document.getElementById('btn-qa-add-gold').addEventListener('click', () => {
     }
 });
 
-document.getElementById('qa-spawn-selected').addEventListener('click', () => {
-    if (gameState === 'playing') {
-        const type = document.getElementById('qa-monster-type-select').value;
+// QA 탭 전환 로직
+document.getElementById('qa-tab-general').addEventListener('click', () => {
+    document.getElementById('qa-content-general').style.display = 'flex';
+    document.getElementById('qa-content-monster').style.display = 'none';
+    document.getElementById('qa-tab-general').style.background = 'rgba(255,153,0,0.2)';
+    document.getElementById('qa-tab-general').style.borderColor = '#ff9900';
+    document.getElementById('qa-tab-monster').style.background = '';
+    document.getElementById('qa-tab-monster').style.borderColor = '';
+});
+document.getElementById('qa-tab-monster').addEventListener('click', () => {
+    document.getElementById('qa-content-general').style.display = 'none';
+    document.getElementById('qa-content-monster').style.display = 'flex';
+    document.getElementById('qa-tab-monster').style.background = 'rgba(255,153,0,0.2)';
+    document.getElementById('qa-tab-monster').style.borderColor = '#ff9900';
+    document.getElementById('qa-tab-general').style.background = '';
+    document.getElementById('qa-tab-general').style.borderColor = '';
+});
 
-        if (type === 'boss_krawl' || type === 'boss_mother_hive' || type === 'boss_zenith' || type === 'boss_labyrinth') {
-            spawnTargetBoss(type);
-            console.log(`[QA] Spawned manually Boss ${type}`);
-            return;
-        }
+// QA 몬스터 개별 버튼 소환
+function qaSpawnMonster(type) {
+    if (gameState !== 'playing') return;
 
-        let side = Math.floor(Math.random() * 4);
-        let x, y;
-        let offset = 30; // Closer spawn to bring them in sight faster
-        if (side === 0) { x = Math.random() * canvas.width; y = -offset; } // Top
-        else if (side === 1) { x = canvas.width + offset; y = Math.random() * canvas.height; } // Right
-        else if (side === 2) { x = Math.random() * canvas.width; y = canvas.height + offset; } // Bottom
-        else { x = -offset; y = Math.random() * canvas.height; } // Left
-
-        let speed = 100 + Math.random() * 50;
-        let angleToCenter = Math.atan2(tower.y - y, tower.x - x);
-
-        // 추가: 정직하게 중앙으로만 오지 않고 약간의 궤도 변수(약 ±15도) 부여
-        angleToCenter += (Math.random() - 0.5) * 0.5;
-
-        // Call factory function
-        spawnAnomalyEnemy(type, x, y, angleToCenter, speed, null);
-
-        console.log(`[QA] Spawned manually: ${type} at ${Math.round(x)}, ${Math.round(y)}`);
+    if (type === 'boss_krawl' || type === 'boss_mother_hive' || type === 'boss_zenith' || type === 'boss_labyrinth') {
+        spawnTargetBoss(type);
+        console.log(`[QA] Boss spawned: ${type}`);
+        return;
     }
+
+    let side = Math.floor(Math.random() * 4);
+    let x, y;
+    let offset = 30;
+    if (side === 0) { x = Math.random() * canvas.width; y = -offset; }
+    else if (side === 1) { x = canvas.width + offset; y = Math.random() * canvas.height; }
+    else if (side === 2) { x = Math.random() * canvas.width; y = canvas.height + offset; }
+    else { x = -offset; y = Math.random() * canvas.height; }
+
+    let speed = 100 + Math.random() * 50;
+    let angleToCenter = Math.atan2(tower.y - y, tower.x - x);
+    angleToCenter += (Math.random() - 0.5) * 0.5;
+
+    spawnAnomalyEnemy(type, x, y, angleToCenter, speed, null);
+    console.log(`[QA] Enemy spawned: ${type} at ${Math.round(x)}, ${Math.round(y)}`);
+}
+
+document.querySelectorAll('.qa-monster-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+        qaSpawnMonster(btn.getAttribute('data-type'));
+    });
 });
 
 document.getElementById('qa-wave-jump').addEventListener('click', () => {
@@ -2173,15 +2193,15 @@ function drawSkillConnections() {
 
 const WAVE_DATA = [
     { w: 1, interval: 5000, pools: [{ type: 'red', hp: 1, maxHp: 1, radius: 35, p: 1.0 }] },
-    { w: 2, interval: 4500, pools: [{ type: 'red', hp: 1, maxHp: 1, radius: 35, p: 0.85 }, { type: 'tanker', hp: 2, maxHp: 2, radius: 38, p: 0.15 }] },
-    { w: 3, interval: 4000, pools: [{ type: 'red', hp: 1, maxHp: 1, radius: 35, p: 0.83 }, { type: 'tanker', hp: 2, maxHp: 2, radius: 38, p: 0.15 }, { type: 'golden_goblin', hp: 1, maxHp: 1, radius: 15, p: 0.02 }] },
-    { w: 4, interval: 3600, pools: [{ type: 'red', hp: 1, maxHp: 1, radius: 35, p: 0.60 }, { type: 'red', hp: 2, maxHp: 2, radius: 38, p: 0.20 }, { type: 'tanker', hp: 2, maxHp: 2, radius: 38, p: 0.15 }, { type: 'golden_goblin', hp: 1, maxHp: 1, radius: 15, p: 0.05 }] },
-    { w: 5, interval: 3200, pools: [{ type: 'red', hp: 1, maxHp: 1, radius: 35, p: 0.30 }, { type: 'red', hp: 2, maxHp: 2, radius: 38, p: 0.50 }, { type: 'tanker', hp: 2, maxHp: 2, radius: 38, p: 0.15 }, { type: 'golden_goblin', hp: 1, maxHp: 1, radius: 15, p: 0.05 }] },
-    { w: 6, interval: 2800, pools: [{ type: 'red', hp: 2, maxHp: 2, radius: 38, p: 0.57 }, { type: 'red', hp: 3, maxHp: 3, radius: 42, p: 0.20 }, { type: 'tanker', hp: 3, maxHp: 3, radius: 42, p: 0.15 }, { type: 'golden_goblin', hp: 1, maxHp: 1, radius: 15, p: 0.08 }] },
-    { w: 7, interval: 2400, pools: [{ type: 'red', hp: 2, maxHp: 2, radius: 38, p: 0.35 }, { type: 'red', hp: 3, maxHp: 3, radius: 42, p: 0.40 }, { type: 'tanker', hp: 3, maxHp: 3, radius: 42, p: 0.15 }, { type: 'golden_goblin', hp: 1, maxHp: 1, radius: 15, p: 0.10 }] },
-    { w: 8, interval: 2000, pools: [{ type: 'red', hp: 2, maxHp: 2, radius: 38, p: 0.15 }, { type: 'red', hp: 3, maxHp: 3, radius: 42, p: 0.60 }, { type: 'tanker', hp: 3, maxHp: 3, radius: 42, p: 0.15 }, { type: 'golden_goblin', hp: 1, maxHp: 1, radius: 15, p: 0.10 }] },
-    { w: 9, interval: 1700, pools: [{ type: 'red', hp: 3, maxHp: 3, radius: 42, p: 0.55 }, { type: 'red', hp: 1, maxHp: 5, radius: 100, p: 0.10 }, { type: 'tanker', hp: 4, maxHp: 4, radius: 45, p: 0.20 }, { type: 'golden_goblin', hp: 1, maxHp: 1, radius: 15, p: 0.15 }] },
-    { w: 10, interval: 1400, pools: [{ type: 'red', hp: 3, maxHp: 3, radius: 42, p: 0.30 }, { type: 'red', hp: 1, maxHp: 6, radius: 110, p: 0.30 }, { type: 'tanker', hp: 4, maxHp: 4, radius: 45, p: 0.20 }, { type: 'golden_goblin', hp: 1, maxHp: 1, radius: 15, p: 0.20 }] },
+    { w: 2, interval: 4500, pools: [{ type: 'red', hp: 1, maxHp: 1, radius: 35, p: 0.85 }, { type: 'tanker', hp: 2, maxHp: 2, radius: 38, p: 0.30 }] },
+    { w: 3, interval: 4000, pools: [{ type: 'red', hp: 1, maxHp: 1, radius: 35, p: 0.58 }, { type: 'tanker', hp: 2, maxHp: 2, radius: 38, p: 0.30 }, { type: 'golden_goblin', hp: 1, maxHp: 1, radius: 15, p: 0.02 }, { type: 'bomber1', hp: 1, maxHp: 2, radius: 28, p: 0.10 }] },
+    { w: 4, interval: 3600, pools: [{ type: 'red', hp: 1, maxHp: 1, radius: 35, p: 0.60 }, { type: 'red', hp: 2, maxHp: 2, radius: 38, p: 0.20 }, { type: 'tanker', hp: 2, maxHp: 2, radius: 38, p: 0.30 }, { type: 'golden_goblin', hp: 1, maxHp: 1, radius: 15, p: 0.05 }] },
+    { w: 5, interval: 3200, pools: [{ type: 'red', hp: 1, maxHp: 1, radius: 35, p: 0.30 }, { type: 'red', hp: 2, maxHp: 2, radius: 38, p: 0.50 }, { type: 'tanker', hp: 2, maxHp: 2, radius: 38, p: 0.30 }, { type: 'golden_goblin', hp: 1, maxHp: 1, radius: 15, p: 0.05 }] },
+    { w: 6, interval: 2800, pools: [{ type: 'red', hp: 2, maxHp: 2, radius: 38, p: 0.52 }, { type: 'red', hp: 3, maxHp: 3, radius: 42, p: 0.20 }, { type: 'tanker', hp: 3, maxHp: 3, radius: 42, p: 0.15 }, { type: 'golden_goblin', hp: 1, maxHp: 1, radius: 15, p: 0.08 }, { type: 'gravitron', hp: 5, maxHp: 5, radius: 25, p: 0.05 }] },
+    { w: 7, interval: 2400, pools: [{ type: 'red', hp: 2, maxHp: 2, radius: 38, p: 0.25 }, { type: 'red', hp: 3, maxHp: 3, radius: 42, p: 0.40 }, { type: 'tanker', hp: 3, maxHp: 3, radius: 42, p: 0.15 }, { type: 'golden_goblin', hp: 1, maxHp: 1, radius: 15, p: 0.10 }, { type: 'gravitron', hp: 5, maxHp: 5, radius: 25, p: 0.10 }] },
+    { w: 8, interval: 2000, pools: [{ type: 'red', hp: 2, maxHp: 2, radius: 38, p: 0.05 }, { type: 'red', hp: 3, maxHp: 3, radius: 42, p: 0.60 }, { type: 'tanker', hp: 3, maxHp: 3, radius: 42, p: 0.15 }, { type: 'golden_goblin', hp: 1, maxHp: 1, radius: 15, p: 0.10 }, { type: 'gravitron', hp: 5, maxHp: 5, radius: 25, p: 0.10 }] },
+    { w: 9, interval: 1700, pools: [{ type: 'red', hp: 3, maxHp: 3, radius: 42, p: 0.45 }, { type: 'red', hp: 1, maxHp: 5, radius: 100, p: 0.10 }, { type: 'tanker', hp: 4, maxHp: 4, radius: 45, p: 0.20 }, { type: 'golden_goblin', hp: 1, maxHp: 1, radius: 15, p: 0.15 }, { type: 'gravitron', hp: 5, maxHp: 5, radius: 25, p: 0.10 }] },
+    { w: 10, interval: 1400, pools: [{ type: 'red', hp: 3, maxHp: 3, radius: 42, p: 0.20 }, { type: 'red', hp: 1, maxHp: 6, radius: 110, p: 0.30 }, { type: 'tanker', hp: 4, maxHp: 4, radius: 45, p: 0.20 }, { type: 'golden_goblin', hp: 1, maxHp: 1, radius: 15, p: 0.20 }, { type: 'gravitron', hp: 5, maxHp: 5, radius: 25, p: 0.10 }] },
     { w: 15, interval: 1000, pools: [{ type: 'red', hp: 1, maxHp: 7, radius: 120, p: 0.55 }, { type: 'tanker', hp: 5, maxHp: 5, radius: 50, p: 0.20 }, { type: 'golden_goblin', hp: 1, maxHp: 1, radius: 15, p: 0.25 }] },
     { w: 20, interval: 800, pools: [{ type: 'red', hp: 1, maxHp: 8, radius: 130, p: 0.50 }, { type: 'tanker', hp: 6, maxHp: 6, radius: 55, p: 0.20 }, { type: 'golden_goblin', hp: 1, maxHp: 1, radius: 15, p: 0.30 }] },
 ];
@@ -2208,7 +2228,8 @@ function spawnAnomalyEnemy(type, x, y, angleToCenter, baseSpeed, poolConfig = nu
     else if (type === 'parasite') { hp = 1; maxHp = 1; radius = 20; speed = baseSpeed * 1.3; }
     else if (type === 'phantom') { hp = 1; maxHp = 2; radius = 30; speed = baseSpeed * 1.2; }
     else if (type === 'magnetizer') { hp = 1; maxHp = 8; radius = 50; speed = baseSpeed * 0.4; }
-    else if (type === 'bomber') { hp = 1; maxHp = 2; radius = 28; speed = baseSpeed * 0.2; } // 매우 느리게 접근
+    else if (type === 'gravitron') { hp = 5; maxHp = 5; radius = 25; speed = baseSpeed * 0.3; } // 느리게 접근
+    else if (type.startsWith('bomber')) { hp = 1; maxHp = 2; radius = 28; speed = baseSpeed * 0.2; actualType = 'bomber'; } // 매우 느리게 접근
     else if (type === 'chameleon') { hp = 1; maxHp = 3; radius = 25; speed = baseSpeed * 1.0; }
     else if (type === 'anchor') { hp = 1; maxHp = 10; radius = 35; speed = 0; } // 이동하지 않음
     else if (type.startsWith('incubator_t')) {
@@ -2259,12 +2280,19 @@ function spawnAnomalyEnemy(type, x, y, angleToCenter, baseSpeed, poolConfig = nu
     if (actualType === 'parasite') { enemy.targetFound = false; enemy.targetEnemy = null; }
     if (actualType === 'phantom') { enemy.phantomTimer = performance.now(); enemy.isPhantom = true; }
     if (actualType === 'magnetizer') enemy.magnetRadius = 250;
+    if (actualType === 'gravitron') {
+        enemy.satellites = [];
+        enemy.gravityRadius = 180;
+        enemy.orbitRadius = 45;
+    }
     if (actualType === 'bomber') {
         enemy.bomberStartTime = performance.now();
         enemy.bomberDuration = 10000; // 10s fuse
         enemy.isTrembling = false;
         enemy.vxOriginal = enemy.vx;
         enemy.vyOriginal = enemy.vy;
+        let bMatch = type.match(/^bomber(\d+)$/);
+        enemy.bomberLevel = bMatch ? parseInt(bMatch[1]) : 1;
     }
     if (actualType === 'incubator') {
         enemy.incubateStartTime = performance.now();
@@ -2795,6 +2823,40 @@ function gameLoop(timestamp) {
     let speedMult = hasAnchor ? 0.3 : 1.0; // 속도가 30%로 강제 감속됨
 
     bullets.forEach((b, i) => {
+        // --- Gravity Pull Logic ---
+        if (b.active !== false) {
+            enemies.forEach(e => {
+                if (e.type === 'gravitron' && !e.dead) {
+                    let dx = e.x - b.x;
+                    let dy = e.y - b.y;
+                    let dist = Math.hypot(dx, dy);
+                    if (dist < e.gravityRadius) {
+                        let force = (1.0 - (dist / e.gravityRadius)) * 600 * dt; // 흡인력
+                        b.vx += (dx / dist) * force;
+                        b.vy += (dy / dist) * force;
+
+                        if (dist < e.orbitRadius + 5) {
+                            let bSpeed = Math.hypot(b.vx, b.vy);
+                            let isPiercing = false;
+
+                            // 듀얼 보우의 풀차징/궁극기이거나, 다른 무기의 아주 빠른 탄환일 경우 관통!
+                            if (b.isDualBowBullet && (b.isUltimate || b.isFullyCharged)) isPiercing = true;
+                            else if (bSpeed >= 400) isPiercing = true;
+
+                            if (!isPiercing) { // 관통 능력이 없는 부실한 탄환은 포획됨
+                                e.satellites.push({
+                                    angle: Math.atan2(b.y - e.y, b.x - e.x),
+                                    color: b.color || '#00ffff'
+                                });
+                                b.active = false;
+                                b.life = 0;
+                            }
+                        }
+                    }
+                }
+            });
+        }
+
         b.x += b.vx * dt * speedMult; b.y += b.vy * dt * speedMult;
         customWalls.forEach(w => {
             if (b.x + b.radius > w.x && b.x - b.radius < w.x + w.width && b.y + b.radius > w.y && b.y - b.radius < w.y + w.height) {
@@ -2993,8 +3055,8 @@ function gameLoop(timestamp) {
             if (elapsed > e.bomberDuration) {
                 e.dead = true;
                 e.hp = 0;
-                // 플레이어 레벨에 비례하여 붉은 몬스터 생성 (기본 3마리 + 2레벨당 1마리씩 추가)
-                let spawnCount = Math.floor(playerLevel / 2) + 3;
+                // 붐버 레벨에 따라 붉은 몬스터 생성 (붐버1은 3마리, 붐버10은 12마리)
+                let spawnCount = (e.bomberLevel || 1) + 2;
                 for (let k = 0; k < spawnCount; k++) {
                     spawnAnomalyEnemy('red', e.x + (Math.random() - 0.5) * 20, e.y + (Math.random() - 0.5) * 20, Math.random() * Math.PI * 2, 100 + Math.random() * 50);
                 }
@@ -4172,6 +4234,44 @@ function render() {
                 // Magnetic field force line around
                 ctx.strokeStyle = `rgba(70, 130, 180, ${0.1 + Math.abs(Math.sin(performance.now() / 300)) * 0.2})`;
                 ctx.beginPath(); ctx.arc(e.x, e.y, Math.max(0, e.magnetRadius || 250), 0, Math.PI * 2); ctx.stroke();
+            } else if (e.type === 'gravitron') {
+                // Draw Gravity Field Aura
+                ctx.strokeStyle = `rgba(75, 0, 130, ${0.1 + Math.abs(Math.sin(performance.now() / 200)) * 0.2})`;
+                ctx.lineWidth = 2;
+                ctx.beginPath(); ctx.arc(e.x, e.y, e.gravityRadius, 0, Math.PI * 2); ctx.stroke();
+
+                // Draw Orbit Belt Zone
+                ctx.strokeStyle = 'rgba(128, 0, 255, 0.4)';
+                ctx.lineWidth = 15;
+                ctx.beginPath(); ctx.arc(e.x, e.y, e.orbitRadius, 0, Math.PI * 2); ctx.stroke();
+
+                // Blinking or Flashing main body
+                ctx.strokeStyle = isFlashing ? '#ffffff' : '#8a2be2';
+                ctx.fillStyle = isFlashing ? '#ffffff' : 'rgba(75, 0, 130, 0.8)';
+                ctx.lineWidth = 3;
+                if (!isFlashing) {
+                    ctx.shadowBlur = 15;
+                    ctx.shadowColor = '#8a2be2';
+                }
+                ctx.beginPath(); ctx.arc(e.x, e.y, e.radius, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+                ctx.shadowBlur = 0;
+
+                // Draw Inner Core (HP indicator)
+                let hpRatio = Math.max(0, e.hp / e.maxHp);
+                ctx.fillStyle = '#ff00ff';
+                ctx.beginPath(); ctx.arc(e.x, e.y, e.radius * 0.6 * hpRatio, 0, Math.PI * 2); ctx.fill();
+
+                // Draw captured Satellites (bullets)
+                if (e.satellites && e.satellites.length > 0) {
+                    let timeOffset = performance.now() / 500; // Orbit speed
+                    for (let [i, s] of e.satellites.entries()) {
+                        let currentAngle = s.angle + timeOffset + (i * 0.1);
+                        ctx.fillStyle = s.color;
+                        ctx.beginPath();
+                        ctx.arc(e.x + Math.cos(currentAngle) * e.orbitRadius, e.y + Math.sin(currentAngle) * e.orbitRadius, 4, 0, Math.PI * 2);
+                        ctx.fill();
+                    }
+                }
             } else if (e.type === 'bomber') {
                 // 부르르 떨 때는 블링크 속도를 엄청나게 빠르게 처리
                 let extraPulse = e.isTrembling ? performance.now() / 50 : performance.now() / 100;
@@ -4191,6 +4291,17 @@ function render() {
                 ctx.fillStyle = `rgba(255, 255, 0, ${blinkRate})`;
                 ctx.beginPath(); ctx.arc(e.x, e.y, e.radius * (0.5 + (e.isTrembling ? blinkRate * 0.2 : 0)), 0, Math.PI * 2); ctx.fill();
                 ctx.shadowBlur = 0; // 빛번짐 초기화
+
+                // 안쪽에 분열 수를 나타내는 작은 빨간 점 그리기 (터질 몬스터 수 미리 안내)
+                let spawnCount = (e.bomberLevel || 1) + 2;
+                let innerRadius = e.radius * 0.75;
+                ctx.fillStyle = '#ff0000';
+                for (let i = 0; i < spawnCount; i++) {
+                    let angle = (Math.PI * 2 / spawnCount) * i + (performance.now() / 1500); // 궤도 천천히 회전
+                    ctx.beginPath();
+                    ctx.arc(e.x + Math.cos(angle) * innerRadius, e.y + Math.sin(angle) * innerRadius, 2.5, 0, Math.PI * 2);
+                    ctx.fill();
+                }
             } else if (e.type === 'chameleon') {
                 // 탄환, 파티클(빛원) 등과의 거리 계산
                 let minDist = Math.hypot(tower.x - e.x, tower.y - e.y); // 일단 중앙 타워와의 거리
