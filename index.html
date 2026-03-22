@@ -34,10 +34,22 @@
             <button id="btn-mine" class="neon-button warning"
                 style="margin-top:10px; border-color:#8a2be2; color:#8a2be2; text-shadow: 0 0 5px #8a2be2;">ENTER CORE
                 MINE</button>
+            <!-- Mine Level Selector -->
+            <div id="mine-level-selector"
+                style="margin-top:8px;padding:8px 14px;background:rgba(138,43,226,0.08);border:1px solid #8a2be299;border-radius:6px;display:flex;flex-direction:column;align-items:center;gap:6px;">
+                <div style="font-family:'Orbitron',sans-serif;font-size:0.62rem;color:#8a2be2;letter-spacing:2px;">MINE
+                    LEVEL</div>
+                <div id="mine-level-buttons" style="display:flex;gap:6px;"></div>
+                <div id="mine-xp-display"
+                    style="font-family:'Orbitron',sans-serif;font-size:0.58rem;color:#aa88cc;letter-spacing:1px;">Mine
+                    XP: 0</div>
+            </div>
             <button id="btn-test-map" class="neon-button warning"
                 style="margin-top:10px; border-color:#ffcc00; color:#ffcc00; text-shadow: 0 0 5px #ffcc00;">TRY TEST
                 MAP</button>
             <button id="btn-skill-tree" class="neon-button secondary" style="margin-top:10px;">SKILL TREE</button>
+            <button id="btn-shop" class="neon-button"
+                style="margin-top:10px; border-color:#ffd700; color:#ffd700; text-shadow: 0 0 5px #ffd700;">STORE</button>
         </div>
 
         <!-- Skill Tree Panel (RPG Style) -->
@@ -152,6 +164,28 @@
                     <div class="skill-node" id="node-SludgeWall" data-weapon="global" data-id="SludgeWall" data-cost="3"
                         data-req="BounceWall" data-x="1950" data-y="1650" data-icon="&#128167;" data-name="SLUDGE WALL"
                         data-desc="통과하는 적의 이동 속도를 감소시킵니다. (키: 7)">&#128167;</div>
+
+                    <!-- Dual Bow Skills / Leftward Branch -->
+                    <div class="skill-node" id="node-DualAmmoUp" data-weapon="dualBow" data-id="DualAmmoUp"
+                        data-cost="20" data-max-level="3" data-req="WeaponSocket" data-x="1350" data-y="1350"
+                        data-icon="&#127919;" data-name="EXTRA AMMO" data-desc="[Dual Bow] 최대 탄창 개수가 1 증가합니다. (최대 3레벨)">
+                        &#127919;</div>
+
+                    <div class="skill-node" id="node-DualBounceAim" data-weapon="dualBow" data-id="DualBounceAim"
+                        data-cost="15" data-max-level="10" data-req="DualAmmoUp" data-x="1200" data-y="1350"
+                        data-icon="&#127921;" data-name="PREDICTION AIM"
+                        data-desc="[Dual Bow] 예측 궤적 거리가 길어지며 벽에 한 번 튕깁니다. (최대 10레벨)">
+                        &#127921;</div>
+
+                    <div class="skill-node" id="node-DualChargeSpeed" data-weapon="dualBow" data-id="DualChargeSpeed"
+                        data-cost="30" data-max-level="3" data-req="DualAmmoUp" data-x="1350" data-y="1200"
+                        data-icon="&#9201;" data-name="FAST CHARGE" data-desc="[Dual Bow] 게이지 충전 속도가 빨라집니다. (최대 3레벨)">
+                        &#9201;</div>
+
+                    <div class="skill-node" id="node-DualUltimate" data-weapon="dualBow" data-id="DualUltimate"
+                        data-cost="100" data-req="DualChargeSpeed" data-x="1200" data-y="1200" data-icon="&#127775;"
+                        data-name="ULTIMATE: JUDGEMENT"
+                        data-desc="[Dual Bow] 두 번째 게이지가 개방됩니다! 모두 채워서 발사 시 강력한 관통 화살을 쏩니다.">&#127775;</div>
                 </div>
             </div>
 
@@ -170,6 +204,27 @@
                         <span id="sk-tip-cost-label">0 / 0</span>
                     </div>
                 </div>
+                <!-- Right-bottom To Game Button -->
+                <button id="btn-skill-to-game" class="neon-button"
+                    style="position:absolute; bottom:20px; right:20px; z-index:100; font-size:1.2rem; padding: 12px 24px; border-color: #00ffff; box-shadow: 0 0 15px rgba(0,255,255,0.4);">TO
+                    GAME</button>
+            </div>
+        </div>
+
+        <!-- Weapon Hover Tooltip -->
+        <div id="weapon-tooltip" class="hidden">
+            <div id="wpn-tip-header">
+                <span id="wpn-tip-icon">🏹</span>
+                <span id="wpn-tip-name">WEAPON NAME</span>
+            </div>
+            <div id="wpn-tip-grade" class="wpn-tip-section" style="color:#fff; border-bottom:1px solid #333;">
+                Grade: <span id="wpn-tip-grade-text">Normal</span>
+            </div>
+            <div id="wpn-tip-stats" class="wpn-tip-section">
+                <!-- Stats injected via JS -->
+            </div>
+            <div id="wpn-tip-desc" class="wpn-tip-section">
+                <!-- Short mechanic desc -->
             </div>
         </div>
 
@@ -210,6 +265,41 @@
             <button id="btn-ingame-back" class="neon-button"
                 style="position:absolute;top:20px;right:20px;margin:0;padding:5px 15px;font-size:0.8rem;border-color:#00ffff;color:#00ffff;box-shadow:0 0 5px #00ffff;pointer-events:auto;">&lt;
                 BACK TO MENU</button>
+        </div> <!-- End of ingame-hud -->
+
+        <!-- Mine Mode HUD (Moved outside ingame-hud to avoid clipping the timer text) -->
+        <div id="mine-hud" class="hidden"
+            style="position:absolute;top:20px;left:50%;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;pointer-events:none;z-index:10;">
+            <div id="mine-countdown"
+                style="font-family:'Orbitron',sans-serif;font-size:3rem;font-weight:bold;color:#ffaa00;text-shadow:0 0 20px #ffaa00,0 0 40px #ff6600;letter-spacing:4px;">
+                3:00</div>
+            <div
+                style="font-family:'Orbitron',sans-serif;font-size:0.75rem;color:#ffaa00;letter-spacing:2px;margin-top:-5px;">
+                EXTRACTION TIME</div>
+            <div
+                style="margin-top:15px;display:flex;gap:25px;background:rgba(0,0,0,0.7);border:1px solid #ffaa00;border-radius:4px;padding:8px 18px;">
+                <div style="text-align:center;">
+                    <div style="font-family:'Orbitron',sans-serif;font-size:0.65rem;color:#aaa;letter-spacing:1px;">
+                        GOLD</div>
+                    <div id="mine-gold-counter"
+                        style="font-family:'Orbitron',sans-serif;font-size:1.2rem;font-weight:bold;color:#ffd700;text-shadow:0 0 8px #ffd700;">
+                        0</div>
+                </div>
+                <div style="text-align:center;">
+                    <div style="font-family:'Orbitron',sans-serif;font-size:0.65rem;color:#aaa;letter-spacing:1px;">
+                        SHARDS</div>
+                    <div id="mine-shards-counter"
+                        style="font-family:'Orbitron',sans-serif;font-size:1.2rem;font-weight:bold;color:#e066ff;text-shadow:0 0 8px #e066ff;">
+                        0</div>
+                </div>
+                <div style="text-align:center;">
+                    <div style="font-family:'Orbitron',sans-serif;font-size:0.65rem;color:#aaa;letter-spacing:1px;">
+                        NODES</div>
+                    <div id="mine-nodes-counter"
+                        style="font-family:'Orbitron',sans-serif;font-size:1.2rem;font-weight:bold;color:#ff9900;text-shadow:0 0 8px #ff9900;">
+                        0</div>
+                </div>
+            </div>
         </div>
 
         <!-- QA 디버그 영역 (Draggable, Globally accessible) -->
@@ -229,6 +319,8 @@
                 <button class="qa-btn" id="qa-add-score">&#128165; 점수 +1000</button>
                 <button class="qa-btn" id="btn-add-sp" style="color:#00ffff; border-color:rgba(0,255,255,0.5);">&#11088;
                     SP +100</button>
+                <button class="qa-btn" id="btn-qa-add-gold"
+                    style="color:#ffd700; border-color:rgba(255,215,0,0.5);">&#128176; GOLD +1M</button>
                 <div style="display: flex; gap: 5px; margin-top: 4px; margin-bottom: 2px;">
                     <select id="qa-monster-type-select"
                         style="flex: 1; background: #000; color: #ff6600; border: 1px solid rgba(255,100,0,0.5); border-radius: 4px; padding: 4px; font-family: 'Orbitron', sans-serif; font-size: 11px; outline: none; cursor: pointer;">
@@ -305,9 +397,43 @@
         <div id="wave-clear-panel" class="panel hidden">
             <h1 id="wave-clear-title" class="neon-title text-cyan">WAVE CLEAR</h1>
             <h2 style="color:#00ffff;text-shadow:0 0 10px #00ffff;">READY FOR THE NEXT STEP?</h2>
+
+            <div id="wave-rewards"
+                style="margin: 20px 0; padding: 15px; background: rgba(0,255,255,0.05); border: 1px solid rgba(0,255,255,0.2); border-radius: 8px; display: flex; justify-content: center; gap: 30px;">
+                <div style="text-align: center;">
+                    <div style="font-size: 0.8rem; color: #aaa; margin-bottom: 5px;">XP GAINED</div>
+                    <div id="wave-xp-gain"
+                        style="font-size: 1.5rem; color: #ffcc00; font-family: 'Orbitron', sans-serif;">+0</div>
+                </div>
+                <div style="text-align: center;">
+                    <div style="font-size: 0.8rem; color: #aaa; margin-bottom: 5px;">GOLD EARNED</div>
+                    <div id="wave-gold-gain"
+                        style="font-size: 1.5rem; color: #ffd700; font-family: 'Orbitron', sans-serif;">+0</div>
+                </div>
+            </div>
+
             <div class="panel-buttons">
                 <button id="btn-clear-skill" class="neon-button">SKILL TREE</button>
                 <button id="btn-next-wave" class="neon-button">NEXT WAVE</button>
+            </div>
+        </div>
+
+        <!-- Mine Result Panel -->
+        <div id="mine-result-panel" class="panel hidden"
+            style="background: rgba(15,5,15,0.95); border: 2px solid #ffaa00; box-shadow: 0 0 20px rgba(255,170,0,0.5);">
+            <h1 id="mine-result-title" class="neon-title" style="color:#ffaa00; text-shadow:0 0 10px #ffaa00;">
+                EXTRACTION COMPLETE</h1>
+            <h2 id="mine-result-desc" style="color:#ffcc00; font-size: 1.1rem; margin-top: -10px;">CORE DEPLETED</h2>
+            <div id="mine-rewards"
+                style="margin: 20px 0; font-family: 'Orbitron', sans-serif; font-size: 1.2rem; background: rgba(0,0,0,0.5); padding: 15px; border-radius: 4px; border: 1px dashed #ffaa00;">
+                <div style="margin: 10px 0;">GOLD EXTRACTED: <span id="mine-reward-gold"
+                        style="color:#ffd700;">+0</span></div>
+                <div style="margin: 10px 0;">SHARDS EXTRACTED: <span id="mine-reward-shards"
+                        style="color:#e066ff;">+0</span></div>
+            </div>
+            <div class="panel-buttons">
+                <button id="btn-mine-lobby" class="neon-button"
+                    style="border-color:#ffaa00; color:#ffaa00; font-size:0.9rem;">RETURN TO LOBBY</button>
             </div>
         </div>
 
@@ -351,9 +477,62 @@
                         style="font-size: 10px; margin-top: 5px; font-weight: bold; color: #fff; pointer-events: none;">
                         TEST BLASTER</div>
                 </div>
+                <!-- Dual Gauge Bow -->
+                <div class="item-slot" data-id="dualBow"
+                    title="Dual Gauge Bow: 5장전. 누르는 시간에 따라 속도 증가. 스킬 해금 시 2단계 충전으로 궁극기 발사." style="cursor: pointer;">
+                    <span style="font-size: 32px; pointer-events: none;">🏹</span>
+                    <div
+                        style="font-size: 10px; margin-top: 5px; font-weight: bold; color: #fff; pointer-events: none;">
+                        DUAL BOW</div>
+                </div>
             </div>
+
+            <!-- Weapon Upgrade Section -->
+            <div id="weapon-upgrade-section"
+                style="margin-top: 20px; background: rgba(10,10,20,0.8); border: 1px solid #ffd700; border-radius: 8px; padding: 15px; display: flex; justify-content: space-between; align-items: center;">
+                <div>
+                    <div id="upgrade-weapon-name"
+                        style="font-family: 'Orbitron', sans-serif; font-size: 1.2rem; font-weight: bold; color: #00ffff; margin-bottom: 5px;">
+                        CHARGING BOW</div>
+                    <div id="upgrade-weapon-stats" style="font-size: 0.9rem; color: #aaa;">Grade: <span
+                            id="upgrade-grade">Normal</span> (DMG x1.0) ➜ <span id="upgrade-next-grade"
+                            style="color: #00ff00;">Magic</span> (x1.2)</div>
+                </div>
+                <div style="display: flex; gap: 10px; align-items: center;">
+                    <button id="btn-upgrade-weapon" class="neon-button"
+                        style="margin: 0; padding: 10px 20px; font-size: 1rem; border-color: #ffd700; color: #ffd700; box-shadow: 0 0 5px #ffd700;">UPGRADE
+                        (1000 G)</button>
+                </div>
+            </div>
+
             <div class="panel-buttons">
                 <button id="btn-inv-back" class="neon-button secondary">BACK TO SKILL TREE</button>
+            </div>
+        </div>
+
+        <!-- Shop Panel -->
+        <div id="shop-panel" class="panel hidden"
+            style="width: 85%; max-width: 900px; max-height: 85%; display: flex; flex-direction: column;">
+            <div
+                style="display: flex; justify-content: space-between; align-items: center; width: 100%; border-bottom: 2px solid #ffd700; padding-bottom: 10px; margin-bottom: 15px;">
+                <h1 class="neon-title small text-cyan"
+                    style="margin: 0; text-shadow: 0 0 10px #ffd700; color: #ffd700;">NODE STORE</h1>
+                <div
+                    style="display: flex; gap: 20px; font-family: 'Orbitron', sans-serif; font-size: 1.2rem; font-weight: bold;">
+                    <div style="color: #ffd700; text-shadow: 0 0 5px #ffd700;">GOLD: <span
+                            id="shop-gold-display">0</span></div>
+                    <div style="color: #e066ff; text-shadow: 0 0 5px #e066ff;">&#10022; <span
+                            id="shop-shards-display">0</span></div>
+                </div>
+            </div>
+
+            <div id="shop-items-container"
+                style="flex: 1; overflow-y: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 15px; padding: 10px; align-content: start;">
+                <!-- Shop items injected via JS -->
+            </div>
+
+            <div class="panel-buttons" style="margin-top: 20px;">
+                <button id="btn-shop-back" class="neon-button secondary">BACK TO LOBBY</button>
             </div>
         </div>
     </div>

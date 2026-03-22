@@ -4,7 +4,196 @@ let playerXP = parseInt(localStorage.getItem('nodebuster_xp')) || 0;
 let spentSP = parseInt(localStorage.getItem('nodebuster_spentSP')) || 0;
 let playerGold = parseInt(localStorage.getItem('nodebuster_gold')) || 0;
 let playerEternityShards = parseInt(localStorage.getItem('nodebuster_shards')) || 0;
+let waveGoldGain = 0; // Track gold gained in current wave
+let waveXPGain = 0;   // Track XP gained in current wave
+let shopUpgrades = JSON.parse(localStorage.getItem('nodebuster_shop_upgrades')) || {};
+
+// --- Mine Mode Globals ---
+const MINE_DURATION = 180; // 3 minutes in seconds
+let mineTimeLeft = MINE_DURATION;
+let mineGold = 0;
+let mineShards = 0;
+let mineNodeCount = 0;
+let mineShakeTimer = 0;
+// Mine HUD DOM refs - script is at end of body so DOM is ready
+// Mine HUD DOM refs - script is at end of body so DOM is ready
+let mineHud = document.getElementById('mine-hud');
+let mineCountdownEl = document.getElementById('mine-countdown');
+let mineGoldEl = document.getElementById('mine-gold-counter');
+let mineShardsEl = document.getElementById('mine-shards-counter');
+let mineNodesEl = document.getElementById('mine-nodes-counter');
+
 let weaponSkills = JSON.parse(localStorage.getItem('nodebuster_weapon_skills')) || null;
+let weaponGrades = JSON.parse(localStorage.getItem('nodebuster_weapon_grades')) || {
+    'chargingBow': 0,
+    'quickBow': 0,
+    'autoBlaster': 0,
+    'testBlaster': 0,
+    'dualBow': 0
+};
+
+// --- Mine Level System ---
+let mineLevel = parseInt(localStorage.getItem('nodebuster_mine_level')) || 1; // max unlocked
+let mineXP = parseInt(localStorage.getItem('nodebuster_mine_xp')) || 0;
+let selectedMineLevel = 1; // which level the player chose for this run
+
+const MINE_XP_THRESHOLDS = [0, 0, 500, 1500, 3000, 6000]; // XP needed to reach Lv 2~5
+
+const MINE_LEVELS = {
+    1: {
+        name: '얕은 갱도', nameEn: 'SHALLOW SHAFT',
+        bg: '#100515', grid: 'rgba(255,100,50,0.10)',
+        nodeHp: 3000, nodeColor: '#ffd700',
+        guardianHpMult: 1.0, guardianSpeedMult: 1.0,
+        spawnInterval: 4000,
+        nodeProb: 0.35, guardianProb: 0.65,
+        goldMult: 1.0, shardMult: 1.0, mineXpMult: 1.0,
+        stealRadius: 0, // no stealing
+        specialEnemy: null
+    },
+    2: {
+        name: '중간 갱도', nameEn: 'MID SHAFT',
+        bg: '#0d0b1a', grid: 'rgba(255,140,50,0.13)',
+        nodeHp: 4000, nodeColor: '#ffcc00',
+        guardianHpMult: 1.5, guardianSpeedMult: 1.2,
+        spawnInterval: 3000,
+        nodeProb: 0.3, guardianProb: 0.55,
+        goldMult: 1.5, shardMult: 1.5, mineXpMult: 1.3,
+        stealRadius: 220,     // enemies steal gold
+        specialEnemy: { type: 'gold_thief', prob: 0.15, hp: 1, maxHp: 2, radius: 22 }
+    },
+    3: {
+        name: '깊은 갱도', nameEn: 'DEEP SHAFT',
+        bg: '#1a0808', grid: 'rgba(255,80,30,0.15)',
+        nodeHp: 6000, nodeColor: '#ff9900',
+        guardianHpMult: 2.5, guardianSpeedMult: 1.5,
+        spawnInterval: 2500,
+        nodeProb: 0.3, guardianProb: 0.45,
+        goldMult: 2.5, shardMult: 2.0, mineXpMult: 1.7,
+        stealRadius: 280,
+        specialEnemy: { type: 'thief_guardian', prob: 0.25, hp: 1, maxHp: 5, radius: 30 }
+    },
+    4: {
+        name: '마그마 층', nameEn: 'MAGMA LAYER',
+        bg: '#1a0d00', grid: 'rgba(255,60,10,0.18)',
+        nodeHp: 9000, nodeColor: '#ff6600',
+        guardianHpMult: 4.0, guardianSpeedMult: 1.8,
+        spawnInterval: 2000,
+        nodeProb: 0.25, guardianProb: 0.45,
+        goldMult: 4.0, shardMult: 3.0, mineXpMult: 2.2,
+        stealRadius: 350,
+        specialEnemy: { type: 'rush_guardian', prob: 0.30, hp: 1, maxHp: 8, radius: 35 }
+    },
+    5: {
+        name: '고대 결정층', nameEn: 'CRYSTAL CORE',
+        bg: '#050520', grid: 'rgba(180,100,255,0.18)',
+        nodeHp: 15000, nodeColor: '#cc88ff',
+        guardianHpMult: 7.0, guardianSpeedMult: 2.2,
+        spawnInterval: 1500,
+        nodeProb: 0.25, guardianProb: 0.40,
+        goldMult: 7.0, shardMult: 5.0, mineXpMult: 3.0,
+        stealRadius: 400,
+        specialEnemy: { type: 'splitter_guardian', prob: 0.35, hp: 1, maxHp: 12, radius: 35 }
+    }
+};
+
+function renderMineLevelSelector() {
+    const container = document.getElementById('mine-level-buttons');
+    const xpDisplay = document.getElementById('mine-xp-display');
+    if (!container) return;
+    container.innerHTML = '';
+    for (let lv = 1; lv <= 5; lv++) {
+        const cfg = MINE_LEVELS[lv];
+        const unlocked = mineLevel >= lv;
+        const btn = document.createElement('button');
+        btn.title = unlocked ? `${cfg.name}\n골드 배율 ×${cfg.goldMult}` : `Mine Lv.${lv} 달성 필요`;
+        btn.style.cssText = `
+            width:36px;height:36px;border-radius:4px;font-family:'Orbitron',sans-serif;
+            font-size:0.65rem;font-weight:bold;cursor:${unlocked ? 'pointer' : 'default'};
+            border:2px solid ${unlocked ? (selectedMineLevel === lv ? '#fff' : '#8a2be2') : '#444'};
+            background:${unlocked ? (selectedMineLevel === lv ? '#8a2be2' : 'rgba(138,43,226,0.2)') : '#111'};
+            color:${unlocked ? '#fff' : '#555'};pointer-events:auto;
+        `;
+        btn.textContent = unlocked ? lv : '🔒';
+        if (unlocked) {
+            btn.addEventListener('click', () => {
+                selectedMineLevel = lv;
+                renderMineLevelSelector();
+            });
+        }
+        container.appendChild(btn);
+    }
+    // XP display
+    const nextThresh = MINE_XP_THRESHOLDS[Math.min(mineLevel + 1, 5)] || 0;
+    const curThresh = MINE_XP_THRESHOLDS[mineLevel] || 0;
+    const xpInLevel = mineXP - curThresh;
+    const xpNeeded = nextThresh - curThresh;
+    if (mineLevel >= 5) {
+        xpDisplay.textContent = `Mine Lv. MAX ★`;
+    } else {
+        xpDisplay.textContent = `Mine XP: ${xpInLevel} / ${xpNeeded} → Lv.${mineLevel + 1}`;
+    }
+}
+
+const WEAPON_GRADES_INFO = [
+    { name: 'Normal', color: '#ffffff', mult: 1.0, cost: 500, currency: 'gold' },
+    { name: 'Magic', color: '#00ff00', mult: 1.2, cost: 1500, currency: 'gold' },
+    { name: 'Rare', color: '#00bfff', mult: 1.5, cost: 4000, currency: 'gold' },
+    { name: 'Epic', color: '#8a2be2', mult: 2.0, cost: 50, currency: 'shards' },
+    { name: 'Legendary', color: '#ffd700', mult: 3.0, cost: 200, currency: 'shards' },
+    { name: 'Mythic', color: '#ff003c', mult: 5.0, cost: 0, currency: 'none' } // Max level
+];
+
+// Initialize shop default values for missing keys
+const SHOP_ITEMS = {
+    'maxHpUp': {
+        name: 'Titanium Hull',
+        icon: '🛡️',
+        desc: 'Increases Tower Max HP by 20 per level.',
+        currency: 'gold',
+        basePrice: 100,
+        multiplier: 1.5,
+        maxLevel: 10,
+        onApply: (level) => { /* Applied in logic */ }
+    },
+    'passiveRegen': {
+        name: 'Nanobot Swarm',
+        icon: '🔧',
+        desc: 'Regenerates 1 HP every 5 seconds per level.',
+        currency: 'gold',
+        basePrice: 500,
+        multiplier: 2.0,
+        maxLevel: 5,
+        onApply: (level) => { /* Applied in logic */ }
+    },
+    'shardDropRate': {
+        name: 'Quantum Scanner',
+        icon: '🔮',
+        desc: 'Increases the base chance to find Mineral Nodes.',
+        currency: 'shards',
+        basePrice: 10,
+        multiplier: 2.5,
+        maxLevel: 3,
+        onApply: (level) => { /* Applied in logic */ }
+    },
+    'bossDamage': {
+        name: 'Core Piercer',
+        icon: '💥',
+        desc: 'Deals 5% extra damage to Bosses and Runaway Nodes per level.',
+        currency: 'shards',
+        basePrice: 15,
+        multiplier: 2.0,
+        maxLevel: 5,
+        onApply: (level) => { /* Applied in logic */ }
+    }
+};
+
+// Ensure all upgrades exist in the tracker
+for (let key in SHOP_ITEMS) {
+    if (typeof shopUpgrades[key] === 'undefined') {
+        shopUpgrades[key] = 0;
+    }
+}
 
 if (!weaponSkills) {
     let oldSkills = JSON.parse(localStorage.getItem('nodebuster_skills'));
@@ -12,6 +201,7 @@ if (!weaponSkills) {
         'autoBlaster': Array.isArray(oldSkills) ? oldSkills : [],
         'chargingBow': [],
         'testBlaster': [],
+        'dualBow': [],
         'global': []
     };
 } else {
@@ -19,6 +209,7 @@ if (!weaponSkills) {
     if (!weaponSkills.autoBlaster) weaponSkills.autoBlaster = [];
     if (!weaponSkills.chargingBow) weaponSkills.chargingBow = [];
     if (!weaponSkills.testBlaster) weaponSkills.testBlaster = [];
+    if (!weaponSkills.dualBow) weaponSkills.dualBow = [];
     if (!weaponSkills.global) weaponSkills.global = [];
 }
 
@@ -29,6 +220,9 @@ function saveProgress() {
     localStorage.setItem('nodebuster_gold', playerGold);
     localStorage.setItem('nodebuster_shards', playerEternityShards);
     localStorage.setItem('nodebuster_weapon_skills', JSON.stringify(weaponSkills));
+    localStorage.setItem('nodebuster_shop_upgrades', JSON.stringify(shopUpgrades));
+    localStorage.setItem('nodebuster_weapon_grades', JSON.stringify(weaponGrades));
+    localStorage.setItem('nodebuster_equipped_weapon', equippedWeapon);
 }
 
 function getRequiredXP(level) {
@@ -40,6 +234,7 @@ function getRequiredXP(level) {
 
 function addXP(amount) {
     playerXP += amount;
+    waveXPGain += amount; // Track XP for wave clear summary
     let reqXP = getRequiredXP(playerLevel);
     let leveledUp = false;
 
@@ -86,6 +281,9 @@ function updateIngameLevelUI() {
     if (legacyXpEl) legacyXpEl.textContent = playerXP;
     if (legacyXpReqEl) legacyXpReqEl.textContent = req;
     if (legacyXpBar) legacyXpBar.style.width = Math.min(100, (playerXP / req) * 100) + '%';
+
+    const uiGold = document.getElementById('gold-text');
+    if (uiGold) uiGold.textContent = `GOLD: ${playerGold}`;
 }
 
 function getAvailableSP() {
@@ -146,11 +344,13 @@ const WEAPONS = {
             if (chargeDuration >= reqChargeTime) {
                 // Full charge
                 let finalAngle = fireAngle;
+                let gradeMult = WEAPON_GRADES_INFO[weaponGrades['chargingBow'] || 0].mult;
+                let finalDamage = 5 * gradeMult;
                 bullets.push({
                     x: tower.x, y: tower.y,
                     vx: Math.cos(finalAngle) * bulletSpeed,
                     vy: Math.sin(finalAngle) * bulletSpeed,
-                    radius: 8, damage: 5, color: '#00ffee',
+                    radius: 8, damage: finalDamage, color: '#00ffee',
                     isChargingBow: true // Tag for later logic
                 });
 
@@ -169,6 +369,7 @@ const WEAPONS = {
                     tower.bowDelayedShot = {
                         speed: bulletSpeed,
                         angle: finalAngle,
+                        damage: finalDamage,
                         timer: 150 // 0.15s delay
                     };
                 }
@@ -200,7 +401,7 @@ const WEAPONS = {
                         x: tower.x, y: tower.y,
                         vx: Math.cos(d.angle) * d.speed,
                         vy: Math.sin(d.angle) * d.speed,
-                        radius: 8, damage: 5, color: '#00ffee',
+                        radius: 8, damage: d.damage, color: '#00ffee',
                         isChargingBow: true
                     });
 
@@ -236,8 +437,7 @@ const WEAPONS = {
 
                 // Auto-fire if full and in attack mode
                 if (isAttackMode && currentChargeRatio >= 1) {
-                    WEAPONS['chargingBow'].fire(gameMouseX, gameMouseY);
-                    isCharging = false;
+                    this.onMouseUp(null, Math.atan2(gameMouseY - tower.y, gameMouseX - tower.x), getBulletCount(), reqChargeTime);
                     currentChargeRatio = 0;
                 }
 
@@ -322,20 +522,25 @@ const WEAPONS = {
     'autoBlaster': {
         name: 'Auto Blaster',
         onUpdate: function (dt, angleToMouse, count) {
-            tower.fireTimer -= dt * 1000;
-            if (tower.fireTimer <= 0) {
-                for (let i = 0; i < count; i++) {
-                    let spread = (i - (count - 1) / 2) * 0.15;
-                    bullets.push({
-                        x: tower.x, y: tower.y,
-                        vx: Math.cos(angleToMouse + spread) * 600,
-                        vy: Math.sin(angleToMouse + spread) * 600,
-                        radius: 8, damage: 1, color: '#0ff'
-                    });
+            if (isAttackMode || isHovering) {
+                tower.fireTimer -= dt * 1000;
+                if (tower.fireTimer <= 0) {
+                    for (let i = 0; i < count; i++) {
+                        let spread = (i - (count - 1) / 2) * 0.15;
+                        let gradeMult = WEAPON_GRADES_INFO[weaponGrades['autoBlaster'] || 0].mult;
+                        bullets.push({
+                            x: tower.x, y: tower.y,
+                            vx: Math.cos(angleToMouse + spread) * 600,
+                            vy: Math.sin(angleToMouse + spread) * 600,
+                            radius: 8, damage: 1 * gradeMult, color: '#0ff'
+                        });
+                    }
+                    tower.maxFireTimer = getFireRate();
+                    tower.fireTimer = tower.maxFireTimer;
+                    tower.pulse = 1.4; // Expansion effect
                 }
-                tower.maxFireTimer = getFireRate();
+            } else {
                 tower.fireTimer = tower.maxFireTimer;
-                tower.pulse = 1.4; // Expansion effect
             }
         },
         onEquip: function () {
@@ -345,18 +550,23 @@ const WEAPONS = {
     'testBlaster': {
         name: 'Test Blaster',
         onUpdate: function (dt, angleToMouse, count) {
-            tower.fireTimer -= dt * 1000;
-            if (tower.fireTimer <= 0) {
-                // 테스트용 기관총: 아주 빠른 탄속과 여유로운 연사력 (1초 대기)
-                bullets.push({
-                    x: tower.x, y: tower.y,
-                    vx: Math.cos(angleToMouse) * 1500,
-                    vy: Math.sin(angleToMouse) * 1500,
-                    radius: 8, damage: 1, color: '#ff00ff'
-                });
-                tower.maxFireTimer = 1000; // 1000ms = 1초에 1발
+            if (isAttackMode || isHovering) {
+                tower.fireTimer -= dt * 1000;
+                if (tower.fireTimer <= 0) {
+                    // 테스트용 기관총: 아주 빠른 탄속과 여유로운 연사력 (1초 대기)
+                    let gradeMult = WEAPON_GRADES_INFO[weaponGrades['testBlaster'] || 0].mult;
+                    bullets.push({
+                        x: tower.x, y: tower.y,
+                        vx: Math.cos(angleToMouse) * 1500,
+                        vy: Math.sin(angleToMouse) * 1500,
+                        radius: 8, damage: 1 * gradeMult, color: '#ff00ff'
+                    });
+                    tower.maxFireTimer = 1000; // 1000ms = 1초에 1발
+                    tower.fireTimer = tower.maxFireTimer;
+                    tower.pulse = 1.2;
+                }
+            } else {
                 tower.fireTimer = tower.maxFireTimer;
-                tower.pulse = 1.2;
             }
         },
         onEquip: function () {
@@ -388,11 +598,13 @@ const WEAPONS = {
             let finalSpeed = baseSpeed * speedMultiplier;
 
             let finalAngle = fireAngle;
+            let gradeMult = WEAPON_GRADES_INFO[weaponGrades['quickBow'] || 0].mult;
+            let finalDamage = 5 * gradeMult;
             bullets.push({
                 x: tower.x, y: tower.y,
                 vx: Math.cos(finalAngle) * finalSpeed,
                 vy: Math.sin(finalAngle) * finalSpeed,
-                radius: 8, damage: 5, color: '#ffbbaa', // Slightly different color for distinction
+                radius: 8, damage: finalDamage, color: '#ffbbaa', // Slightly different color for distinction
                 isChargingBow: true
             });
 
@@ -411,6 +623,7 @@ const WEAPONS = {
                 tower.quickBowDelayedShot = {
                     speed: finalSpeed,
                     angle: finalAngle,
+                    damage: finalDamage,
                     timer: 150
                 };
             }
@@ -432,7 +645,7 @@ const WEAPONS = {
                         x: tower.x, y: tower.y,
                         vx: Math.cos(d.angle) * d.speed,
                         vy: Math.sin(d.angle) * d.speed,
-                        radius: 8, damage: 5, color: '#ffbbaa',
+                        radius: 8, damage: d.damage, color: '#ffbbaa',
                         isChargingBow: true
                     });
                     for (let n = 0; n < 50; n++) {
@@ -524,6 +737,363 @@ const WEAPONS = {
                 ctx.restore();
             }
         }
+    },
+    'dualBow': {
+        name: 'Dual Gauge Bow',
+        onMouseDown: function (e) {
+            let maxAmmo = 5 + getSkillLevel('DualAmmoUp');
+            if (this.ammo === undefined) this.ammo = maxAmmo;
+
+            if (this.ammo <= 0) {
+                // 발사 불가: 총알 없음 피드백
+                particles.push({
+                    x: tower.x, y: tower.y - 60, vx: 0, vy: -40,
+                    life: 0.8, size: 12, color: '#ff3333', type: 'goldtext', text: 'NO AMMO!'
+                });
+                tower.pulse = 0.8;
+                this.recoilOffsetX = (Math.random() - 0.5) * 15;
+                this.recoilOffsetY = (Math.random() - 0.5) * 15;
+                return;
+            }
+            isCharging = true;
+            chargeStartTime = performance.now();
+            this.recoilOffsetX = 0;
+            this.recoilOffsetY = 0;
+            this.hasExploded1 = false;
+            this.hasExploded2 = false;
+        },
+        onMouseUp: function (e, angleToMouse, count, chargeDuration) {
+            if (!isCharging) return;
+            isCharging = false;
+
+            if (this.ammo <= 0) return;
+            // this.ammo--; 전장 제한 방식을 쓰므로 수동 차감을 제거하거나 무시합니다.
+
+            let fireAngle = angleToMouse + Math.PI;
+
+            // Skill: Fast Charge (Speed up gauge fill)
+            let speedLvl = getSkillLevel('DualChargeSpeed');
+            let baseReqTime = 2000 - (speedLvl * 300); // Level 0 -> 2s, Level 3 -> 1.1s
+
+            let chargeRatio = Math.min(1.0, chargeDuration / baseReqTime);
+
+            // Skill: Ultimate Unlock
+            let hasUltimate = hasSkill('DualUltimate');
+            let isUltimate = false;
+
+            if (hasUltimate && chargeDuration >= baseReqTime) {
+                let ultDuration = chargeDuration - baseReqTime;
+                let ultReqTime = (2000 - (speedLvl * 300)) + 1000; // 1초 추가 증대 (롤백)
+                let ultRatio = Math.min(1.0, ultDuration / ultReqTime);
+                if (ultRatio >= 1.0) {
+                    isUltimate = true;
+                }
+            }
+
+            let gradeMult = WEAPON_GRADES_INFO[weaponGrades['dualBow'] || 0].mult;
+
+            if (isUltimate) {
+                let finalDamage = 30 * gradeMult;
+                bullets.push({
+                    x: tower.x, y: tower.y,
+                    vx: Math.cos(fireAngle) * 800,
+                    vy: Math.sin(fireAngle) * 800,
+                    radius: 20, damage: finalDamage, color: '#00ccff',
+                    isChargingBow: true,
+                    isDualBowBullet: true,
+                    isUltimate: true // Custom flag for potential logic
+                });
+
+                // Ultimate visuals (Radial burst instead of straight line)
+                for (let d = 0; d < 30; d++) {
+                    let randomAngle = Math.random() * Math.PI * 2;
+                    let speed = Math.random() * 200 + 50;
+                    particles.push({
+                        x: tower.x,
+                        y: tower.y,
+                        vx: Math.cos(randomAngle) * speed + Math.cos(fireAngle) * 50,
+                        vy: Math.sin(randomAngle) * speed + Math.sin(fireAngle) * 50,
+                        life: 1.0, size: Math.random() * 4 + 2, color: '#00ccff', type: 'flash'
+                    });
+                }
+
+                // Screen shake/recoil
+                tower.pulse = 2.5;
+                this.recoilOffsetX = Math.cos(angleToMouse) * 30;
+                this.recoilOffsetY = Math.sin(angleToMouse) * 30;
+
+            } else {
+                let baseSpeed = 100; // 느려진 탄속
+                let speedMultiplier = 0.5 + (1.5 * chargeRatio); // Min 50% speed, Max 200% speed
+                let finalSpeed = baseSpeed * speedMultiplier;
+
+                // Damage scales slightly with charge, from 50% to 150%
+                let finalDamage = 8 * gradeMult * (0.5 + chargeRatio);
+
+                bullets.push({
+                    x: tower.x, y: tower.y,
+                    vx: Math.cos(fireAngle) * finalSpeed,
+                    vy: Math.sin(fireAngle) * finalSpeed,
+                    radius: 8, damage: finalDamage, color: '#00ffff',
+                    isChargingBow: true,
+                    isDualBowBullet: true
+                });
+
+                tower.pulse = 1.2 + (0.8 * chargeRatio);
+                this.recoilOffsetX = Math.cos(angleToMouse) * (5 + 15 * chargeRatio);
+                this.recoilOffsetY = Math.sin(angleToMouse) * (5 + 15 * chargeRatio);
+            }
+        },
+        onUpdate: function (dt) {
+            // Recoil recovery
+            if (this.recoilOffsetX !== undefined) {
+                this.recoilOffsetX -= this.recoilOffsetX * 10 * dt;
+                this.recoilOffsetY -= this.recoilOffsetY * 10 * dt;
+            }
+
+            // Ammo logic
+            let maxAmmo = 5 + getSkillLevel('DualAmmoUp');
+
+            // 전장에 존재하는 듀얼 보우 탄환 수 계산
+            let activeDualBowBullets = 0;
+            for (let i = 0; i < bullets.length; i++) {
+                let b = bullets[i];
+                if (b && b.isDualBowBullet && b.life !== 0 && b.active !== false) {
+                    activeDualBowBullets++;
+                }
+            }
+
+            this.ammo = maxAmmo - activeDualBowBullets;
+            if (this.ammo < 0) this.ammo = 0;
+
+            // Charge visuals
+            if (isCharging) {
+                let duration = performance.now() - chargeStartTime;
+                let speedLvl = getSkillLevel('DualChargeSpeed');
+                let baseReqTime = 2000 - (speedLvl * 300);
+                let chargeRatio = Math.min(1.0, duration / baseReqTime);
+
+                // 1st gauge explosion
+                if (chargeRatio >= 1 && !this.hasExploded1) {
+                    this.hasExploded1 = true;
+                    tower.pulse = 1.5;
+                    for (let i = 0; i < 15; i++) {
+                        let a = Math.random() * Math.PI * 2;
+                        particles.push({
+                            x: tower.x, y: tower.y,
+                            vx: Math.cos(a) * 100, vy: Math.sin(a) * 100,
+                            life: 0.6, size: 3, color: '#ffaa00', type: 'flash'
+                        });
+                    }
+                }
+
+                // 2nd gauge explosion
+                if (hasSkill('DualUltimate') && duration > baseReqTime) {
+                    let ultDuration = duration - baseReqTime;
+                    let ultReqTime = (2000 - (speedLvl * 300)) + 1000; // 1초 추가 증대 (롤백)
+                    let ultRatio = Math.min(1.0, ultDuration / ultReqTime);
+
+                    // 직전 이펙트 (게이지 85% 이상일 때 기 모으는 파티클)
+                    if (ultRatio > 0.85 && ultRatio < 1.0) {
+                        if (Math.random() < 0.4) {
+                            let a = Math.random() * Math.PI * 2;
+                            let dist = tower.radius + 40;
+                            particles.push({
+                                x: tower.x + Math.cos(a) * dist,
+                                y: tower.y + Math.sin(a) * dist,
+                                vx: -Math.cos(a) * 120, vy: -Math.sin(a) * 120, // 빨려들어오는 물리 효과
+                                life: 0.3, size: Math.random() * 2 + 1.5, color: '#ff0055', type: 'flash'
+                            });
+                        }
+                    }
+
+                    if (ultRatio >= 1 && !this.hasExploded2) {
+                        this.hasExploded2 = true;
+                        tower.pulse = 2.0;
+                        for (let i = 0; i < 25; i++) {
+                            let a = Math.random() * Math.PI * 2;
+                            particles.push({
+                                x: tower.x, y: tower.y,
+                                vx: Math.cos(a) * 150, vy: Math.sin(a) * 150,
+                            });
+                        }
+                    }
+                }
+            } else {
+                this.hasExploded1 = false;
+                this.hasExploded2 = false;
+            }
+        },
+        onRender: function (ctx, angleToMouse) {
+            let shakeX = 0, shakeY = 0;
+            let duration = isCharging ? performance.now() - chargeStartTime : 0;
+            let speedLvl = getSkillLevel('DualChargeSpeed');
+            let baseReqTime = 2000 - (speedLvl * 300);
+
+            let chargeRatio = Math.min(1.0, duration / baseReqTime);
+            let ultRatio = 0;
+            let hasUltimate = hasSkill('DualUltimate');
+
+            if (isCharging && duration > baseReqTime && hasUltimate) {
+                let ultDuration = duration - baseReqTime;
+                let ultReqTime = (2000 - (speedLvl * 300)) + 1000; // 시각적 게이지도 1초 늦게 차오르도록 동기화
+                ultRatio = Math.min(1.0, ultDuration / ultReqTime);
+            }
+
+            // Tower shaking
+            if (isCharging) {
+                if (ultRatio >= 1) {
+                    shakeX = (Math.random() - 0.5) * 4;
+                    shakeY = (Math.random() - 0.5) * 4;
+                } else if (chargeRatio >= 1) {
+                    shakeX = (Math.random() - 0.5) * 2;
+                    shakeY = (Math.random() - 0.5) * 2;
+                }
+            }
+
+            let rx = (this.recoilOffsetX || 0) + shakeX;
+            let ry = (this.recoilOffsetY || 0) + shakeY;
+
+            // Render Ammo above tower
+            let maxAmmo = 5 + getSkillLevel('DualAmmoUp');
+            let ammo = this.ammo !== undefined ? this.ammo : maxAmmo;
+            let pipWidth = 6;
+            let pipSpacing = 3;
+            let totalWidth = (maxAmmo * pipWidth) + ((maxAmmo - 1) * pipSpacing);
+            let startX = tower.x + rx - totalWidth / 2;
+            let startY = tower.y + ry - 45;
+
+            // Backing for ammo
+            ctx.fillStyle = 'rgba(0,0,0,0.5)';
+            ctx.fillRect(startX - 2, startY - 2, totalWidth + 4, 10);
+
+            for (let i = 0; i < maxAmmo; i++) {
+                ctx.fillStyle = i < ammo ? '#00ffff' : 'rgba(0,255,255,0.2)';
+                ctx.fillRect(startX + i * (pipWidth + pipSpacing), startY, pipWidth, 6);
+            }
+
+            if (isCharging) {
+                // Inner charging ball
+                ctx.fillStyle = ultRatio > 0 ? '#ff0055' : '#ffaa00';
+                let scale = ultRatio > 0 ? ultRatio : chargeRatio;
+                ctx.beginPath();
+                ctx.arc(tower.x + rx, tower.y + ry, (tower.radius - 2) * scale * tower.pulse, 0, Math.PI * 2);
+                ctx.fill();
+
+                // 1st Gauge UI below tower
+                ctx.fillStyle = 'rgba(0,0,0,0.5)';
+                ctx.fillRect(tower.x + rx - 30, tower.y + ry + 40, 60, 6);
+                ctx.fillStyle = chargeRatio >= 1 ? '#ffcc00' : '#ffaa00';
+                ctx.fillRect(tower.x + rx - 30, tower.y + ry + 40, 60 * chargeRatio, 6);
+
+                // 2nd Gauge UI if ultimate unlocked
+                if (hasUltimate) {
+                    ctx.fillStyle = 'rgba(0,0,0,0.5)';
+                    ctx.fillRect(tower.x + rx - 30, tower.y + ry + 48, 60, 6);
+                    ctx.fillStyle = ultRatio >= 1 ? '#ff0055' : '#cc0044';
+                    ctx.fillRect(tower.x + rx - 30, tower.y + ry + 48, 60 * ultRatio, 6);
+                }
+
+                // Trajectory Line
+                let fireAngle = angleToMouse + Math.PI;
+                ctx.save();
+                ctx.strokeStyle = ultRatio > 0 ? 'rgba(0, 204, 255, 0.5)' : 'rgba(0, 255, 255, 0.5)';
+                ctx.lineWidth = ultRatio > 0 ? 3 : 2;
+                ctx.setLineDash([10, 10]);
+                ctx.lineDashOffset = -(performance.now() / 20) % 20;
+
+                if (ultRatio >= 1) {
+                    ctx.shadowBlur = 10;
+                    ctx.shadowColor = '#00ccff';
+                } else if (chargeRatio >= 1) {
+                    ctx.shadowBlur = 5;
+                    ctx.shadowColor = '#00ffff';
+                }
+
+                let startX = tower.x + rx;
+                let startY = tower.y + ry;
+                let dirX = Math.cos(fireAngle);
+                let dirY = Math.sin(fireAngle);
+
+                let minX = isTestMode ? canvas.width / 2 - canvas.width : 0;
+                let maxX = isTestMode ? canvas.width / 2 + canvas.width : canvas.width;
+                let minY = isTestMode ? canvas.height / 2 - canvas.height : 0;
+                let maxY = isTestMode ? canvas.height / 2 + canvas.height : canvas.height;
+
+                let tMin = Infinity;
+                let normalX = 0, normalY = 0;
+
+                // Screen Edges Raycast
+                if (dirX !== 0) {
+                    let tx = dirX > 0 ? (maxX - startX) / dirX : (minX - startX) / dirX;
+                    if (tx > 0 && tx < tMin) { tMin = tx; normalX = dirX > 0 ? -1 : 1; normalY = 0; }
+                }
+                if (dirY !== 0) {
+                    let ty = dirY > 0 ? (maxY - startY) / dirY : (minY - startY) / dirY;
+                    if (ty > 0 && ty < tMin) { tMin = ty; normalX = 0; normalY = dirY > 0 ? -1 : 1; }
+                }
+
+                // Custom Walls AABB Raycast
+                for (let w of customWalls) {
+                    if (w.type === 'BounceWall' || w.type === 'RefractWall') {
+                        let tNearX = (w.x - startX) / dirX;
+                        let tFarX = (w.x + w.width - startX) / dirX;
+                        if (tNearX > tFarX) { let tmp = tNearX; tNearX = tFarX; tFarX = tmp; }
+                        let tNearY = (w.y - startY) / dirY;
+                        let tFarY = (w.y + w.height - startY) / dirY;
+                        if (tNearY > tFarY) { let tmp = tNearY; tNearY = tFarY; tFarY = tmp; }
+
+                        let tNear = Math.max(tNearX, tNearY);
+                        let tFar = Math.min(tFarX, tFarY);
+
+                        if (tNear <= tFar && tNear > 0 && tNear < tMin) {
+                            tMin = tNear;
+                            if (tNearX > tNearY) {
+                                normalX = dirX > 0 ? -1 : 1; normalY = 0;
+                            } else {
+                                normalX = 0; normalY = dirY > 0 ? -1 : 1;
+                            }
+                        }
+                    }
+                }
+
+                ctx.beginPath();
+                ctx.moveTo(startX, startY);
+
+                let bounceLevel = getSkillLevel('DualBounceAim');
+                let maxDist = 200 + (bounceLevel * 180); // 레벨0: 200, 레벨10: 2000
+
+                if (bounceLevel > 0 && tMin < maxDist) {
+                    let hitX = startX + dirX * tMin;
+                    let hitY = startY + dirY * tMin;
+                    ctx.lineTo(hitX, hitY); // 부딪히는 곳까지의 선
+
+                    // 입사각/반사각 공식: R = D - 2(D·N)N
+                    let dot = dirX * normalX + dirY * normalY;
+                    let rxDir = dirX - 2 * dot * normalX;
+                    let ryDir = dirY - 2 * dot * normalY;
+
+                    let remainingDist = maxDist - tMin;
+                    ctx.lineTo(hitX + rxDir * remainingDist, hitY + ryDir * remainingDist); // 남은 거리만큼 튕겨나가는 선
+                } else {
+                    // 스킬을 덜 찍었거나(0) 벽과의 거리가 예측선보다 먼 경우 직선으로 표시
+                    ctx.lineTo(startX + dirX * maxDist, startY + dirY * maxDist);
+                }
+
+                ctx.stroke();
+                ctx.restore();
+            }
+        },
+        onEquip: function () {
+            isCharging = false;
+            let maxAmmo = 5 + getSkillLevel('DualAmmoUp');
+            this.ammo = maxAmmo;
+            this.ammoRechargeTimer = 0;
+            this.hasExploded1 = false;
+            this.hasExploded2 = false;
+            this.recoilOffsetX = 0;
+            this.recoilOffsetY = 0;
+        }
     }
 };
 
@@ -560,12 +1130,20 @@ const btnStart = document.getElementById('btn-start');
 const btnMine = document.getElementById('btn-mine');
 const btnTestMap = document.getElementById('btn-test-map');
 const btnSkillTree = document.getElementById('btn-skill-tree');
+const btnShop = document.getElementById('btn-shop');
 const btnBack = document.getElementById('btn-back');
+const btnShopBack = document.getElementById('btn-shop-back');
 const btnRestart = document.getElementById('btn-restart');
 const btnIngameBack = document.getElementById('btn-ingame-back');
 const btnNextWave = document.getElementById('btn-next-wave');
 const btnClearSkill = document.getElementById('btn-clear-skill');
 const btnOverSkill = document.getElementById('btn-over-skill');
+
+// Shop UI Elements
+const shopPanel = document.getElementById('shop-panel');
+const shopGoldDisplay = document.getElementById('shop-gold-display');
+const shopShardsDisplay = document.getElementById('shop-shards-display');
+const shopItemsContainer = document.getElementById('shop-items-container');
 
 // --- Skill Tree Zoom/Pan State ---
 let skillTreeScale = 1;
@@ -584,7 +1162,7 @@ let mouseX = 0, mouseY = 0, gameMouseX = 0, gameMouseY = 0, isHovering = false;
 let isCharging = false;
 let chargeStartTime = 0;
 let currentChargeRatio = 0;
-let equippedWeapon = 'chargingBow'; // Default weapon
+let equippedWeapon = localStorage.getItem('nodebuster_equipped_weapon') || 'chargingBow'; // Default weapon
 let currentMode = 'normal'; // 'normal', 'test', 'boss_krawl'
 let isTestMode = false; // Backward compatibility for specific test zooming
 
@@ -626,6 +1204,114 @@ window.addEventListener('mousemove', e => {
     }
 });
 
+// Mine Mode: click anywhere on canvas to collect nearby gold coins
+canvas.addEventListener('click', e => {
+    if (currentMode !== 'mine' || gameState !== 'playing') return;
+    const rect = canvas.getBoundingClientRect();
+    let cx = (e.clientX - rect.left) * (canvas.width / rect.width);
+    let cy = (e.clientY - rect.top) * (canvas.height / rect.height);
+    dropItems.forEach(item => {
+        if (item.collected || item.type !== 'gold') return;
+        let dist = Math.hypot(item.x - cx, item.y - cy);
+        if (dist < 80) {
+            item.collected = true;
+            playerGold += item.value;
+            waveGoldGain += item.value; // Track gold for wave summary
+            mineGold += item.value;
+            const goldText = document.getElementById('gold-text');
+            if (goldText) goldText.textContent = `GOLD: ${playerGold}`;
+            if (mineGoldEl) mineGoldEl.textContent = mineGold;
+            saveProgress();
+            for (let p = 0; p < 6; p++) particles.push({ x: item.x, y: item.y, vx: (Math.random() - 0.5) * 120, vy: (Math.random() - 0.5) * 120, life: 0.5, size: 4, color: '#ffd700', type: 'sparkle' });
+        }
+    });
+});
+
+// =====================================================================
+// MINE ENEMY FACTORY – 기획서 기반 광산 전용 몬스터 생성
+// =====================================================================
+function spawnMineEnemy(type, x, y, poolConfig) {
+    const lvCfg = MINE_LEVELS[selectedMineLevel] || MINE_LEVELS[1];
+    let angleToCenter = Math.atan2(tower.y - y, tower.x - x);
+    angleToCenter += (Math.random() - 0.5) * 0.8;
+
+    // Portal spawn effect
+    portals.push({ x, y, life: 1.0, radius: 30, maxRadius: 50, color: '#8a2be2', persistent: false });
+
+    // --- Per-type config ---
+    const MINE_ENEMY_DEFS = {
+        mine_guardian: {
+            // Lv1 기본 가디언: 느리고 두꺼운 오렌지 원형, 타워만 노린다
+            color: '#cc7700', outlineColor: '#ff9900', glowColor: '#ff990055',
+            radius: 40, baseHp: Math.round(3 * lvCfg.guardianHpMult),
+            speed: Math.round(60 * lvCfg.guardianSpeedMult),
+            label: 'GUARDIAN'
+        },
+        gold_thief: {
+            // Lv2 금화 도둑: 날씬한 보라색, 금화를 최우선으로 추적
+            color: '#ff44cc', outlineColor: '#ff88ff', glowColor: '#ff44cc55',
+            radius: 18, baseHp: 3,
+            speed: 180,
+            label: 'THIEF'
+        },
+        thief_guardian: {
+            // Lv3 도둑 가디언: 청록색, 처음엔 타워 → 금화 등장하면 전환
+            color: '#00ccaa', outlineColor: '#00ffcc', glowColor: '#00ffcc44',
+            radius: 30, baseHp: Math.round(5 * lvCfg.guardianHpMult * 0.5),
+            speed: Math.round(90 * lvCfg.guardianSpeedMult),
+            label: 'THIEF GDN'
+        },
+        rush_guardian: {
+            // Lv4 돌격 가디언: 붉은색, HP 30% 이하 시 급속 돌격
+            color: '#cc2200', outlineColor: '#ff4400', glowColor: '#ff440055',
+            radius: 35, baseHp: Math.round(8 * lvCfg.guardianHpMult * 0.4),
+            speed: Math.round(70 * lvCfg.guardianSpeedMult),
+            label: 'RUSHER'
+        },
+        splitter_guardian: {
+            // Lv5 분열 가디언: 진보라, 죽으면 금화 도둑 2마리
+            color: '#660099', outlineColor: '#aa33ff', glowColor: '#aa33ff55',
+            radius: 42, baseHp: Math.round(12 * lvCfg.guardianHpMult * 0.35),
+            speed: Math.round(55 * lvCfg.guardianSpeedMult),
+            label: 'SPLITTER'
+        },
+        mineral_node: null // handled by spawnAnomalyEnemy
+    };
+
+    if (type === 'mineral_node' || type === 'meteorite_mineral') {
+        // mineral_node와 meteorite_mineral은 기존 시스템으로 처리
+        const angle = Math.atan2(tower.y - y, tower.x - x);
+        spawnAnomalyEnemy(type, x, y, angle, 0, poolConfig);
+        return;
+    }
+
+    const def = MINE_ENEMY_DEFS[type];
+    if (!def) return;
+
+    const enemy = {
+        x, y,
+        vx: Math.cos(angleToCenter) * def.speed,
+        vy: Math.sin(angleToCenter) * def.speed,
+        hp: poolConfig?.maxHp || def.baseHp,
+        maxHp: poolConfig?.maxHp || def.baseHp,
+        radius: def.radius,
+        type: type,
+        originalType: type,
+        baseSpeed: def.speed,
+        angleToCenter: angleToCenter,
+        dead: false,
+        color: def.color,
+        outlineColor: def.outlineColor,
+        glowColor: def.glowColor,
+        isMineEnemy: true,  // flag for custom rendering
+        label: def.label,
+        // Special state flags
+        _rushing: false,
+        _switchedToGold: false
+    };
+    enemies.push(enemy);
+}
+
 function killEnemy(e) {
     if (e.dead) return;
     e.dead = true;
@@ -666,36 +1352,73 @@ function killEnemy(e) {
         if (e.type === 'splitter') {
             spawnAnomalyEnemy('little_splitter', e.x + 10, e.y, e.angleToCenter, e.baseSpeed);
             spawnAnomalyEnemy('little_splitter', e.x - 10, e.y, e.angleToCenter, e.baseSpeed);
-        } else if (e.type === 'mineral_node') {
-            // Drop Eternity Shards upon destroying a mineral node completely!
-            let shardAmount = 5 + Math.floor(Math.random() * 10); // 5 to 14 shards
-            for (let k = 0; k < shardAmount; k++) {
-                let angle = Math.random() * Math.PI * 2;
-                let speed = 100 + Math.random() * 200;
-                dropItems.push({
-                    x: e.x, y: e.y,
-                    vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed,
-                    type: 'eternity_shard',
-                    value: 1, // Each item represents 1 shard
-                    radius: 7,
-                    life: 20.0 // Lasts quite a bit
-                });
+        } else if (e.type === 'splitter_guardian') {
+            // Split into 2 fast gold_thief enemies
+            for (let s = 0; s < 2; s++) {
+                let a = Math.random() * Math.PI * 2;
+                enemies.push({ x: e.x, y: e.y, vx: Math.cos(a) * 80, vy: Math.sin(a) * 80, hp: 1, maxHp: 1, radius: 15, type: 'gold_thief', color: '#ff6600', dead: false, baseSpeed: 160 });
             }
-            // Mega explosion
-            for (let p = 0; p < 40; p++) particles.push({ x: e.x, y: e.y, vx: (Math.random() - 0.5) * 500, vy: (Math.random() - 0.5) * 500, life: 2.0, size: 5, color: '#e066ff', type: 'sparkle' });
-            particles.push({ x: e.x, y: e.y, vx: 0, vy: 0, life: 1.0, size: 100, color: '#8a2be2', type: 'flash' });
-        }
+            for (let p = 0; p < 20; p++) particles.push({ x: e.x, y: e.y, vx: (Math.random() - 0.5) * 300, vy: (Math.random() - 0.5) * 300, life: 0.9, size: 4, color: '#ff9900', type: 'sparkle' });
+        } else if (e.type === 'mineral_node') {
+            // In mine mode, accumulate resources for the result screen
+            let goldGain = 500 + Math.floor(Math.random() * 500);
+            let shardGain = 3 + Math.floor(Math.random() * 8);
+            if (currentMode === 'mine') {
+                mineGold += goldGain;
+                mineShards += shardGain;
+                mineNodeCount++;
+                if (mineGoldEl) mineGoldEl.textContent = mineGold;
+                if (mineShardsEl) mineShardsEl.textContent = mineShards;
+                if (mineNodesEl) mineNodesEl.textContent = mineNodeCount;
+                // Camera shake on node kill!
+                triggerCameraShake(600, 20);
 
-        score++;
-        killsInWave++;
-        addXP(1);
+                // BIG explosion on node kill
+                for (let p = 0; p < 60; p++) particles.push({ x: e.x, y: e.y, vx: (Math.random() - 0.5) * 700, vy: (Math.random() - 0.5) * 700, life: 1.5, size: 5, color: p % 2 === 0 ? '#ffd700' : '#ffaa00', type: 'sparkle' });
+                particles.push({ x: e.x, y: e.y, vx: 0, vy: 0, life: 1.0, size: 130, color: '#ffbb00', type: 'flash' });
 
-        // Wave Clear Condition (Boss mode doesn't end via killsInWave)
-        if (!isTestMode && !currentMode.startsWith('boss_') && killsInWave >= maxKillsInWave) {
-            showWaveClear();
-        }
+                // Drop gold coins for visual effect
+                for (let k = 0; k < 15; k++) {
+                    let angle = Math.random() * Math.PI * 2;
+                    let speed = 150 + Math.random() * 300;
+                    dropItems.push({ x: e.x, y: e.y, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed, type: 'gold', value: Math.floor(goldGain / 15), radius: 7, life: 20.0 });
+                }
+                // Drop eternity shards too
+                for (let k = 0; k < shardGain; k++) {
+                    let angle = Math.random() * Math.PI * 2;
+                    let speed = 100 + Math.random() * 200;
+                    dropItems.push({ x: e.x, y: e.y, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed, type: 'eternity_shard', value: 1, radius: 7, life: 20.0 });
+                }
+            } else {
+                // Normal mode: drop eternity shards
+                let shardAmount = 5 + Math.floor(Math.random() * 10);
+                for (let k = 0; k < shardAmount; k++) {
+                    let angle = Math.random() * Math.PI * 2;
+                    let speed = 100 + Math.random() * 200;
+                    dropItems.push({ x: e.x, y: e.y, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed, type: 'eternity_shard', value: 1, radius: 7, life: 20.0 });
+                }
+                for (let p = 0; p < 40; p++) particles.push({ x: e.x, y: e.y, vx: (Math.random() - 0.5) * 500, vy: (Math.random() - 0.5) * 500, life: 2.0, size: 5, color: '#e066ff', type: 'sparkle' });
+                particles.push({ x: e.x, y: e.y, vx: 0, vy: 0, life: 1.0, size: 100, color: '#8a2be2', type: 'flash' });
+            }
+        } // end else-if mineral_node
+    } // end else (not golden goblin)
+
+    score++;
+    killsInWave++;
+    addXP(1);
+
+    // 적이 죽으면 1원씩 재화를 떨어뜨립니다 (사용자 요청)
+    if (e.type !== 'mineral_node' && e.type !== 'golden_goblin') {
+        let angle = Math.random() * Math.PI * 2;
+        let speed = 100 + Math.random() * 150; // 약간 튀어오르게
+        dropItems.push({ x: e.x, y: e.y, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed, type: 'gold', value: 1, radius: 7, life: 15.0 });
     }
-}
+
+    // Wave Clear Condition (Mine/Boss mode don't end via killsInWave)
+    if (!isTestMode && !currentMode.startsWith('boss_') && currentMode !== 'mine' && killsInWave >= maxKillsInWave) {
+        showWaveClear();
+    }
+} // end killEnemy
 
 function triggerMeteoriteEvent(e) {
     if (e.dead) return;
@@ -793,6 +1516,41 @@ window.addEventListener('mouseup', (e) => {
     }
 });
 
+// 스킬 트리 마우스 휠 (Alt 키 + 휠) 줌 인/아웃 설정
+skillViewport.addEventListener('wheel', (e) => {
+    // Alt 키가 켜져 있고 스킬 패널이 열려 있을 때만
+    if (e.altKey && !skillPanel.classList.contains('hidden')) {
+        e.preventDefault(); // 기본 스크롤 방지
+        const zoomIntensity = 0.1;
+        const wheel = e.deltaY < 0 ? 1 : -1;
+
+        let zoomFactor = Math.exp(wheel * zoomIntensity);
+        let newScale = skillTreeScale * zoomFactor;
+
+        // 최소 0.3, 최대 3.0 배율로 제한
+        newScale = Math.max(0.3, Math.min(newScale, 3.0));
+
+        // 마우스 커서 위치를 기준으로 확대/축소하기 위한 오프셋 보정
+        const rect = skillViewport.getBoundingClientRect();
+        const mouseXOffset = e.clientX - rect.left;
+        const mouseYOffset = e.clientY - rect.top;
+
+        // 현재 마우스가 가리키고 있는 skillTreeContent 내부의 좌표 계산
+        const targetX = (mouseXOffset - skillTreeX) / skillTreeScale;
+        const targetY = (mouseYOffset - skillTreeY) / skillTreeScale;
+
+        // 스케일 업데이트
+        skillTreeScale = newScale;
+
+        // 줌 적용 후 원래 마우스가 가리키던 곳이 그대로 현재 마우스 커서 밑에 오도록 보정
+        skillTreeX = mouseXOffset - (targetX * skillTreeScale);
+        skillTreeY = mouseYOffset - (targetY * skillTreeScale);
+
+        updateSkillTreeTransform();
+    }
+}, { passive: false });
+
+
 // --- UI Navigation ---
 function showLobby() {
     gameState = 'lobby';
@@ -837,6 +1595,11 @@ function showWaveClear() {
     updateGaugesUI(); // 즉시 UI 반영
     waveClearTitle.textContent = `WAVE ${wave} CLEAR`;
     waveClearTitle.style.color = '#00ffff';
+
+    // Update wave rewards summary
+    document.getElementById('wave-xp-gain').textContent = `+${waveXPGain}`;
+    document.getElementById('wave-gold-gain').textContent = `+${waveGoldGain}`;
+
     document.querySelector('#wave-clear-panel h2').style.display = '';
     document.querySelector('#wave-clear-panel .panel-buttons').style.display = 'flex';
     waveClearPanel.classList.remove('hidden');
@@ -845,11 +1608,14 @@ function showWaveClear() {
 function nextWave() {
     waveClearPanel.classList.add('hidden');
     wave++;
+    waveGoldGain = 0; // Reset reward counters for the new wave
+    waveXPGain = 0;
+    localStorage.setItem('nodebuster_saved_wave', wave); // 진행한 웨이브 저장
     waveText.textContent = `WAVE: ${wave}`;
     bullets = [];
     enemies = [];
-    particles = [];   // 이전 웨이브의 이펙트(폭발, 스파클) 초기화
-    customWalls = []; // 유저가 설치한 특수 벽 초기화 (새 출발)
+    particles = [];   // 파티클 (폭발, 스파크) 초기화
+    customWalls = []; // 설치된 특수 벽 초기화 (선택)특수 벽 초기화 (새 출발)
     portals = [];     // 적 소환 포탈 초기화
     killsInWave = 0; // 다음 웨이브 시작 시 게이지 초기화
     updateGaugesUI(); // UI에 즉시 0% 반영
@@ -879,8 +1645,28 @@ btnStart.addEventListener('click', () => startGame('normal'));
 btnMine.addEventListener('click', () => startGame('mine'));
 btnTestMap.addEventListener('click', () => startGame('test'));
 btnSkillTree.addEventListener('click', showSkillTree);
-btnBack.addEventListener('click', showLobby);
-btnRestart.addEventListener('click', showLobby);
+btnShop.addEventListener('click', openShop);
+btnBack.addEventListener('click', () => { showLobby(); renderMineLevelSelector(); });
+const btnSkillToGame = document.getElementById('btn-skill-to-game');
+btnSkillToGame.addEventListener('click', () => {
+    skillPanel.classList.add('hidden');
+    if (gameState === 'victory' || gameState === 'mineResult') {
+        // 만약 웨이브 클리어 도중에 들어온 거라면 바로 다음 단계로
+        if (gameState === 'victory') nextWave();
+        else { showLobby(); renderMineLevelSelector(); }
+    } else {
+        // 로비나 기타 상황에서는 로비로 갔다가 바로 게임 시작 버튼을 누른 효과
+        showLobby();
+        startGame('normal');
+    }
+});
+btnShopBack.addEventListener('click', closeShop);
+btnRestart.addEventListener('click', () => { showLobby(); renderMineLevelSelector(); });
+document.getElementById('btn-mine-lobby').addEventListener('click', () => {
+    document.getElementById('mine-result-panel').classList.add('hidden');
+    gameState = 'lobby';
+    showLobby();
+});
 btnNextWave.addEventListener('click', nextWave);
 btnClearSkill.addEventListener('click', () => { waveClearPanel.classList.add('hidden'); showSkillTree(); });
 btnOverSkill.addEventListener('click', () => { gameOverPanel.classList.add('hidden'); showSkillTree(); });
@@ -892,6 +1678,90 @@ btnIngameBack.addEventListener('click', () => {
 // New Inventory Button Listeners
 document.getElementById('btn-to-inventory').addEventListener('click', showItemInventory);
 document.getElementById('btn-inv-back').addEventListener('click', showSkillTree);
+
+// --- Shop System Logic ---
+function openShop() {
+    startPanel.classList.add('hidden');
+    shopPanel.classList.remove('hidden');
+    renderShopItems();
+}
+
+function closeShop() {
+    shopPanel.classList.add('hidden');
+    startPanel.classList.remove('hidden');
+}
+
+function renderShopItems() {
+    shopGoldDisplay.textContent = playerGold;
+    shopShardsDisplay.textContent = playerEternityShards;
+    shopItemsContainer.innerHTML = '';
+
+    for (let key in SHOP_ITEMS) {
+        if (!SHOP_ITEMS.hasOwnProperty(key)) continue;
+
+        let item = SHOP_ITEMS[key];
+        let currentLevel = shopUpgrades[key] || 0;
+        let isMaxed = currentLevel >= item.maxLevel;
+        let price = Math.floor(item.basePrice * Math.pow(item.multiplier, currentLevel));
+        let canAfford = false;
+
+        if (item.currency === 'gold') canAfford = playerGold >= price;
+        else if (item.currency === 'shards') canAfford = playerEternityShards >= price;
+
+        let card = document.createElement('div');
+        card.className = `shop-item ${isMaxed ? 'maxed' : (canAfford ? '' : 'disabled')}`;
+
+        // Buy Button HTML
+        let buyBtnHtml = '';
+        if (isMaxed) {
+            buyBtnHtml = `<div class="shop-item-maxed">MAX LEVEL</div>`;
+        } else {
+            let icon = item.currency === 'gold' ? 'GOLD:' : '&#10022;';
+            let btnClass = `shop-buy-btn ${item.currency === 'shards' ? 'shard-price' : ''}`;
+            buyBtnHtml = `<button class="${btnClass}" onclick="buyShopItem('${key}')" ${!canAfford ? 'disabled' : ''}>
+                <span>${icon}</span> <span>${price}</span>
+            </button>`;
+        }
+
+        card.innerHTML = `
+            <div class="shop-item-icon">${item.icon}</div>
+            <div class="shop-item-name">${item.name}</div>
+            <div class="shop-item-level">Level: ${currentLevel} / ${item.maxLevel}</div>
+            <div class="shop-item-desc">${item.desc}</div>
+            ${buyBtnHtml}
+        `;
+
+        shopItemsContainer.appendChild(card);
+    }
+}
+
+function buyShopItem(key) {
+    let item = SHOP_ITEMS[key];
+    if (!item) return;
+
+    let currentLevel = shopUpgrades[key] || 0;
+    if (currentLevel >= item.maxLevel) return;
+
+    let price = Math.floor(item.basePrice * Math.pow(item.multiplier, currentLevel));
+
+    if (item.currency === 'gold') {
+        if (playerGold >= price) {
+            playerGold -= price;
+            shopUpgrades[key] = currentLevel + 1;
+            saveProgress();
+            renderShopItems();
+            updateIngameLevelUI();
+        }
+    } else if (item.currency === 'shards') {
+        if (playerEternityShards >= price) {
+            playerEternityShards -= price;
+            shopUpgrades[key] = currentLevel + 1;
+            saveProgress();
+            renderShopItems();
+            updateIngameLevelUI();
+        }
+    }
+}
 
 // --- QA Debug ---
 const qaBtn = document.getElementById('btn-qa-toggle');
@@ -960,6 +1830,22 @@ document.getElementById('qa-add-score').addEventListener('click', () => {
     }
 });
 
+document.getElementById('btn-add-sp').addEventListener('click', () => {
+    playerSp += 100;
+    saveProgress();
+    updateSkillUI();
+    updateIngameLevelUI();
+});
+
+document.getElementById('btn-qa-add-gold').addEventListener('click', () => {
+    playerGold += 1000000;
+    saveProgress();
+    updateIngameLevelUI();
+    if (document.getElementById('shop-gold-display')) {
+        document.getElementById('shop-gold-display').textContent = playerGold;
+    }
+});
+
 document.getElementById('qa-spawn-selected').addEventListener('click', () => {
     if (gameState === 'playing') {
         const type = document.getElementById('qa-monster-type-select').value;
@@ -992,29 +1878,29 @@ document.getElementById('qa-spawn-selected').addEventListener('click', () => {
 });
 
 document.getElementById('qa-wave-jump').addEventListener('click', () => {
-    if (gameState === 'playing' || gameState === 'victory') {
-        const targetWave = parseInt(document.getElementById('qa-wave-input').value, 10);
-        if (isNaN(targetWave) || targetWave < 1) return;
+    // 109번 라인에서 날아간 코드를 복구
+    const targetWave = parseInt(document.getElementById('qa-wave-input').value, 10);
+    if (isNaN(targetWave) || targetWave < 1) return;
 
-        wave = targetWave;
-        waveText.textContent = `WAVE: ${wave}`;
+    wave = targetWave;
+    localStorage.setItem('nodebuster_saved_wave', wave); // 진행한 웨이브 저장
+    waveText.textContent = `WAVE: ${wave}`;
 
-        // 화면에 있는 모든 적 파괴 및 로직 초기화 
-        bullets = [];
-        enemies = [];
-        particles = [];
-        customWalls = [];
-        portals = [];
-        killsInWave = 0;
+    // 화면에 있는 모든 적 파괴 및 로직 초기화 
+    bullets = [];
+    enemies = [];
+    particles = [];
+    customWalls = [];
+    portals = [];
+    killsInWave = 0;
 
-        // 현재 화면 정리 후 웨이브 바로 속개
-        gameState = 'playing';
-        waveClearPanel.classList.add('hidden');
-        lastTime = performance.now();
-        updateGaugesUI();
+    // 현재 화면 정리 후 웨이브 바로 속개
+    gameState = 'playing';
+    waveClearPanel.classList.add('hidden');
+    lastTime = performance.now();
+    updateGaugesUI();
 
-        console.log(`[QA] Jumped to wave ${wave}`);
-    }
+    console.log(`[QA] Jumped to wave ${wave}`);
 });
 
 document.getElementById('qa-reset-level').addEventListener('click', () => {
@@ -1067,11 +1953,20 @@ document.querySelectorAll('.skill-node').forEach(node => {
         const currentLevel = getSkillLevel(id);
 
         if (currentLevel >= maxLevel) return;
-        if (getAvailableSP() >= cost && (!req || hasSkill(req))) {
-            let group = weaponType === 'global' ? 'global' : equippedWeapon;
+
+        const isWeaponSkill = weaponType !== 'global';
+        const currency = isWeaponSkill ? playerGold : getAvailableSP();
+
+        if (currency >= cost && (!req || hasSkill(req))) {
+            let group = isWeaponSkill ? equippedWeapon : 'global';
             if (!weaponSkills[group]) weaponSkills[group] = [];
             weaponSkills[group].push(id);
-            spentSP += cost;
+
+            if (isWeaponSkill) {
+                playerGold -= cost;
+            } else {
+                spentSP += cost;
+            }
             saveProgress();
             refreshSkillNodes();
             updateHUD();
@@ -1094,16 +1989,24 @@ document.querySelectorAll('.skill-node').forEach(node => {
         document.getElementById('sk-tip-desc').textContent = desc;
         document.getElementById('sk-tip-level').textContent = `Lv. ${currentLevel} / ${maxLevel}` + (currentLevel >= maxLevel ? ' ✔' : '');
 
-        const canAfford = sp >= cost;
+        const weaponType = node.getAttribute('data-weapon');
+        const isWeaponSkill = weaponType !== 'global';
+        const currentCurrency = isWeaponSkill ? playerGold : getAvailableSP();
+
+        const canAfford = currentCurrency >= cost;
         const costBar = document.getElementById('sk-tip-cost-bar');
         const costLabel = document.getElementById('sk-tip-cost-label');
         const costIcon = document.querySelector('.sk-tip-cost-icon');
-        // 바 비율: 현재SP/요구SP (최대 100%)
-        const ratio = Math.min(1, sp / cost) * 100;
+        // 바 비율: 현재재화/요구재화 (최대 100%)
+        const ratio = Math.min(1, currentCurrency / cost) * 100;
         costBar.style.width = ratio + '%';
         costBar.style.background = canAfford ? '#33cc33' : '#cc3333';
-        costLabel.textContent = `${sp} / ${cost}`;
-        if (costIcon) costIcon.style.color = canAfford ? '#44ee44' : '#ff4455';
+        costLabel.textContent = `${currentCurrency} / ${cost}`;
+
+        if (costIcon) {
+            costIcon.textContent = isWeaponSkill ? '💰' : '⚡';
+            costIcon.style.color = canAfford ? (isWeaponSkill ? '#ffdd00' : '#44ee44') : '#ff4455';
+        }
 
         skillTooltip.classList.remove('hidden');
     });
@@ -1200,7 +2103,10 @@ function refreshSkillNodes() {
         else {
             const cost = parseInt(node.getAttribute('data-cost'));
             const req = node.getAttribute('data-req');
-            if (getAvailableSP() >= cost && (!req || hasSkill(req))) node.classList.add('available');
+            const isWeaponSkill = weaponType !== 'global';
+            const currentCurrency = isWeaponSkill ? playerGold : getAvailableSP();
+
+            if (currentCurrency >= cost && (!req || hasSkill(req))) node.classList.add('available');
             else {
                 if (currentLevel > 0) node.classList.add('available'); // Max 도달은 아니지만 이미 하나라도 찍은 경우 업그레이드 가능 표시
                 else node.classList.add('locked');
@@ -1267,17 +2173,17 @@ function drawSkillConnections() {
 
 const WAVE_DATA = [
     { w: 1, interval: 5000, pools: [{ type: 'red', hp: 1, maxHp: 1, radius: 35, p: 1.0 }] },
-    { w: 2, interval: 4500, pools: [{ type: 'red', hp: 1, maxHp: 1, radius: 35, p: 1.0 }] },
-    { w: 3, interval: 4000, pools: [{ type: 'red', hp: 1, maxHp: 1, radius: 35, p: 0.98 }, { type: 'golden_goblin', hp: 1, maxHp: 1, radius: 15, p: 0.02 }] },
-    { w: 4, interval: 3600, pools: [{ type: 'red', hp: 1, maxHp: 1, radius: 35, p: 0.75 }, { type: 'red', hp: 2, maxHp: 2, radius: 38, p: 0.20 }, { type: 'golden_goblin', hp: 1, maxHp: 1, radius: 15, p: 0.05 }] },
-    { w: 5, interval: 3200, pools: [{ type: 'red', hp: 1, maxHp: 1, radius: 35, p: 0.45 }, { type: 'red', hp: 2, maxHp: 2, radius: 38, p: 0.50 }, { type: 'golden_goblin', hp: 1, maxHp: 1, radius: 15, p: 0.05 }] },
-    { w: 6, interval: 2800, pools: [{ type: 'red', hp: 2, maxHp: 2, radius: 38, p: 0.72 }, { type: 'red', hp: 3, maxHp: 3, radius: 42, p: 0.20 }, { type: 'golden_goblin', hp: 1, maxHp: 1, radius: 15, p: 0.08 }] },
-    { w: 7, interval: 2400, pools: [{ type: 'red', hp: 2, maxHp: 2, radius: 38, p: 0.50 }, { type: 'red', hp: 3, maxHp: 3, radius: 42, p: 0.40 }, { type: 'golden_goblin', hp: 1, maxHp: 1, radius: 15, p: 0.10 }] },
-    { w: 8, interval: 2000, pools: [{ type: 'red', hp: 2, maxHp: 2, radius: 38, p: 0.30 }, { type: 'red', hp: 3, maxHp: 3, radius: 42, p: 0.60 }, { type: 'golden_goblin', hp: 1, maxHp: 1, radius: 15, p: 0.10 }] },
-    { w: 9, interval: 1700, pools: [{ type: 'red', hp: 3, maxHp: 3, radius: 42, p: 0.75 }, { type: 'red', hp: 1, maxHp: 5, radius: 100, p: 0.10 }, { type: 'golden_goblin', hp: 1, maxHp: 1, radius: 15, p: 0.15 }] },
-    { w: 10, interval: 1400, pools: [{ type: 'red', hp: 3, maxHp: 3, radius: 42, p: 0.50 }, { type: 'red', hp: 1, maxHp: 6, radius: 110, p: 0.30 }, { type: 'golden_goblin', hp: 1, maxHp: 1, radius: 15, p: 0.20 }] },
-    { w: 15, interval: 1000, pools: [{ type: 'red', hp: 1, maxHp: 7, radius: 120, p: 0.75 }, { type: 'golden_goblin', hp: 1, maxHp: 1, radius: 15, p: 0.25 }] },
-    { w: 20, interval: 800, pools: [{ type: 'red', hp: 1, maxHp: 8, radius: 130, p: 0.70 }, { type: 'golden_goblin', hp: 1, maxHp: 1, radius: 15, p: 0.30 }] },
+    { w: 2, interval: 4500, pools: [{ type: 'red', hp: 1, maxHp: 1, radius: 35, p: 0.85 }, { type: 'tanker', hp: 2, maxHp: 2, radius: 38, p: 0.15 }] },
+    { w: 3, interval: 4000, pools: [{ type: 'red', hp: 1, maxHp: 1, radius: 35, p: 0.83 }, { type: 'tanker', hp: 2, maxHp: 2, radius: 38, p: 0.15 }, { type: 'golden_goblin', hp: 1, maxHp: 1, radius: 15, p: 0.02 }] },
+    { w: 4, interval: 3600, pools: [{ type: 'red', hp: 1, maxHp: 1, radius: 35, p: 0.60 }, { type: 'red', hp: 2, maxHp: 2, radius: 38, p: 0.20 }, { type: 'tanker', hp: 2, maxHp: 2, radius: 38, p: 0.15 }, { type: 'golden_goblin', hp: 1, maxHp: 1, radius: 15, p: 0.05 }] },
+    { w: 5, interval: 3200, pools: [{ type: 'red', hp: 1, maxHp: 1, radius: 35, p: 0.30 }, { type: 'red', hp: 2, maxHp: 2, radius: 38, p: 0.50 }, { type: 'tanker', hp: 2, maxHp: 2, radius: 38, p: 0.15 }, { type: 'golden_goblin', hp: 1, maxHp: 1, radius: 15, p: 0.05 }] },
+    { w: 6, interval: 2800, pools: [{ type: 'red', hp: 2, maxHp: 2, radius: 38, p: 0.57 }, { type: 'red', hp: 3, maxHp: 3, radius: 42, p: 0.20 }, { type: 'tanker', hp: 3, maxHp: 3, radius: 42, p: 0.15 }, { type: 'golden_goblin', hp: 1, maxHp: 1, radius: 15, p: 0.08 }] },
+    { w: 7, interval: 2400, pools: [{ type: 'red', hp: 2, maxHp: 2, radius: 38, p: 0.35 }, { type: 'red', hp: 3, maxHp: 3, radius: 42, p: 0.40 }, { type: 'tanker', hp: 3, maxHp: 3, radius: 42, p: 0.15 }, { type: 'golden_goblin', hp: 1, maxHp: 1, radius: 15, p: 0.10 }] },
+    { w: 8, interval: 2000, pools: [{ type: 'red', hp: 2, maxHp: 2, radius: 38, p: 0.15 }, { type: 'red', hp: 3, maxHp: 3, radius: 42, p: 0.60 }, { type: 'tanker', hp: 3, maxHp: 3, radius: 42, p: 0.15 }, { type: 'golden_goblin', hp: 1, maxHp: 1, radius: 15, p: 0.10 }] },
+    { w: 9, interval: 1700, pools: [{ type: 'red', hp: 3, maxHp: 3, radius: 42, p: 0.55 }, { type: 'red', hp: 1, maxHp: 5, radius: 100, p: 0.10 }, { type: 'tanker', hp: 4, maxHp: 4, radius: 45, p: 0.20 }, { type: 'golden_goblin', hp: 1, maxHp: 1, radius: 15, p: 0.15 }] },
+    { w: 10, interval: 1400, pools: [{ type: 'red', hp: 3, maxHp: 3, radius: 42, p: 0.30 }, { type: 'red', hp: 1, maxHp: 6, radius: 110, p: 0.30 }, { type: 'tanker', hp: 4, maxHp: 4, radius: 45, p: 0.20 }, { type: 'golden_goblin', hp: 1, maxHp: 1, radius: 15, p: 0.20 }] },
+    { w: 15, interval: 1000, pools: [{ type: 'red', hp: 1, maxHp: 7, radius: 120, p: 0.55 }, { type: 'tanker', hp: 5, maxHp: 5, radius: 50, p: 0.20 }, { type: 'golden_goblin', hp: 1, maxHp: 1, radius: 15, p: 0.25 }] },
+    { w: 20, interval: 800, pools: [{ type: 'red', hp: 1, maxHp: 8, radius: 130, p: 0.50 }, { type: 'tanker', hp: 6, maxHp: 6, radius: 55, p: 0.20 }, { type: 'golden_goblin', hp: 1, maxHp: 1, radius: 15, p: 0.30 }] },
 ];
 
 // --- ENEMY SPAWNER FACTORY ---
@@ -1311,7 +2217,10 @@ function spawnAnomalyEnemy(type, x, y, angleToCenter, baseSpeed, poolConfig = nu
         actualType = 'incubator';
     }
     else if (type.startsWith('meteorite_')) {
-        hp = 1; maxHp = 10000; radius = 70; speed = 10 + Math.random() * 10; // Extremely slow
+        hp = 1; maxHp = poolConfig?.maxHp || 10000; radius = poolConfig?.radius || 70; speed = 10 + Math.random() * 10; // Extremely slow
+        if (type === 'meteorite_mineral') {
+            speed = 10 + Math.random() * 8; // slow moving yellow meteorite ore
+        }
         actualType = type; // Keep specific meteorite type
     }
     else if (type === 'little_splitter') { hp = 1; maxHp = 1; radius = 25; speed = baseSpeed * 1.3; }
@@ -1344,7 +2253,7 @@ function spawnAnomalyEnemy(type, x, y, angleToCenter, baseSpeed, poolConfig = nu
 
     // Anomaly specific state variables initialization
     if (actualType === 'blinker') enemy.blinkTimer = performance.now() + 2000 + Math.random() * 1000;
-    if (actualType === 'tanker') enemy.hasShield = true;
+    if (actualType === 'tanker' && currentMode !== 'mine') enemy.hasShield = true;
     if (actualType === 'summoner') { enemy.summonTimer = performance.now() + 3000; enemy.orbitAngle = angleToCenter; }
     if (actualType === 'zigzagger') { enemy.zigzagBaseAngle = angleToCenter; enemy.zigzagTime = 0; }
     if (actualType === 'parasite') { enemy.targetFound = false; enemy.targetEnemy = null; }
@@ -1528,32 +2437,62 @@ function spawnTargetBoss(type) {
     }
 }
 
+// Tower Setup with Shop Upgrades
+function createTower() {
+    let hpLvl = getSkillLevel('HPUp');
+
+    // Apply Shop Upgrade: Titanium Hull (+20 Max HP per level)
+    let shopHpBonus = (shopUpgrades.maxHpUp || 0) * 20;
+
+    targetMaxHp = 100 + (hpLvl * 50) + shopHpBonus;
+
+    tower = {
+        x: canvas.width / 2,
+        y: canvas.height / 2,
+        radius: 20,
+        hp: targetMaxHp,
+        maxHp: targetMaxHp,
+        fireTimer: 0,
+        maxFireTimer: getFireRate(),
+        pulse: 1.0,
+        energy: 0,
+        regenTimer: 0 // For Nanobot Swarm
+    };
+
+    if (WEAPONS[equippedWeapon] && WEAPONS[equippedWeapon].onEquip) {
+        WEAPONS[equippedWeapon].onEquip();
+    }
+}
+
 function getCurrentWaveConfig() {
     // Mine Mode Specific Endless Scaling
     if (currentMode === 'mine') {
-        let baseInterval = 2000;
-        let scaleFactor = Math.floor(wave / 5); // difficulty spikes every 5 waves
-        let speedMult = 1.0 + (scaleFactor * 0.05); // 5% faster every 5 waves
+        const lvCfg = MINE_LEVELS[selectedMineLevel] || MINE_LEVELS[1];
+        // Accelerate in last 60 seconds
+        let currentInterval = mineTimeLeft < 60
+            ? Math.max(1000, lvCfg.spawnInterval - 800)
+            : lvCfg.spawnInterval;
 
-        // Spawn rates gets faster the deeper you go but cap at 300ms
-        let currentInterval = Math.max(300, baseInterval - (wave * 50));
-
-        // At higher waves, probability of stronger enemies increases
-        let redProb = Math.max(0.2, 0.9 - (wave * 0.02));
-        let tankerProb = Math.min(0.3, wave * 0.01);
-        let blinkerProb = Math.min(0.2, wave * 0.005);
-        let nodeProb = Math.min(0.1, 0.02 + (wave * 0.002)); // Minerals appear more often deeper
-
-        return {
-            w: wave,
-            interval: currentInterval,
-            pools: [
-                { type: 'red', hp: 1 + scaleFactor, maxHp: 1 + scaleFactor, radius: 35, p: redProb },
-                { type: 'tanker', hp: 1, maxHp: 5 + scaleFactor, radius: 45, p: tankerProb },
-                { type: 'blinker', hp: 1, maxHp: 1 + Math.floor(scaleFactor / 2), radius: 25, p: blinkerProb },
-                { type: 'mineral_node', hp: 1, maxHp: 5000 + (scaleFactor * 1000), radius: 60, p: nodeProb }
-            ]
-        };
+        const pools = [
+            {
+                type: 'mine_guardian', p: lvCfg.guardianProb,
+                hp: 1, maxHp: Math.round(3 * lvCfg.guardianHpMult),
+                radius: 40, speedMult: lvCfg.guardianSpeedMult
+            },
+            {
+                type: 'mineral_node', p: lvCfg.nodeProb * 0.75,
+                hp: 1, maxHp: lvCfg.nodeHp, radius: 60
+            },
+            {
+                type: 'meteorite_mineral', p: lvCfg.nodeProb * 0.25,
+                hp: 1, maxHp: Math.round(lvCfg.nodeHp * 1.5), radius: 65
+            }
+        ];
+        // Add special enemy if unlocked
+        if (lvCfg.specialEnemy) {
+            pools.push({ ...lvCfg.specialEnemy });
+        }
+        return { w: selectedMineLevel, interval: currentInterval, pools };
     }
 
     let best = WAVE_DATA[0];
@@ -1575,6 +2514,13 @@ let spawnInterval = 5000;
 let tower = { x: 0, y: 0, radius: 20, fireTimer: 0, maxFireTimer: 5000, pulse: 1.0 };
 let ultimateCharge = 0;
 let ultimateReady = false;
+let cameraShakeTime = 0;
+let cameraShakeIntensity = 0;
+function triggerCameraShake(durationMs, intensity) {
+    cameraShakeTime = durationMs;
+    cameraShakeIntensity = intensity;
+}
+
 let bullets = [];
 let particles = [];
 let dropItems = []; // 마우스로 비벼서 먹는 골드/XP 드랍 아이템
@@ -1616,24 +2562,53 @@ function startGame(mode = 'normal') {
     waveClearPanel.classList.add('hidden');
     ingameHud.classList.remove('hidden');
 
+    // Reset wave reward trackers
+    waveGoldGain = 0;
+    waveXPGain = 0;
+
     // Mode specific UI overrides
+    // First: always restore all normal-mode HUD elements
+    document.getElementById('score-text').style.display = '';
+    document.getElementById('gold-text').style.display = '';
+    document.getElementById('ingame-level-panel').style.display = '';
+    document.getElementById('gauges-hud').style.display = '';
+    document.getElementById('wave-gauge').style.display = 'flex';
+    document.getElementById('danger-gauge').style.display = 'flex';
+
     if (currentMode === 'test') {
         waveText.textContent = `WAVE: TEST MAP (2x Size)`;
         document.getElementById('wave-gauge').style.display = 'none'; // hide wave progression in test
     } else if (currentMode === 'mine') {
-        waveText.textContent = `ENDLESS MINE (AUTO-BATTLER)`;
-        document.getElementById('wave-gauge').style.display = 'none'; // endless, no max kill progression
+        waveText.textContent = '';
+        // 광산 모드 전용 HUD 숨기기 (기존 맵 요소)
+        document.getElementById('score-text').style.display = 'none';
+        document.getElementById('gold-text').style.display = 'none';
+        document.getElementById('ingame-level-panel').style.display = 'none';
+        document.getElementById('gauges-hud').style.display = 'none';
+        // Show and reset mine HUD
+        mineHud.classList.remove('hidden');
+        mineTimeLeft = MINE_DURATION;
+        mineGold = 0; mineShards = 0; mineNodeCount = 0;
+        if (mineCountdownEl) mineCountdownEl.textContent = '3:00';
+        if (mineGoldEl) mineGoldEl.textContent = '0';
+        if (mineShardsEl) mineShardsEl.textContent = '0';
+        if (mineNodesEl) mineNodesEl.textContent = '0';
     } else if (currentMode.startsWith('boss_')) {
         waveText.textContent = `BOSS ENCOUNTER`;
-        document.getElementById('wave-gauge').style.display = 'none'; // hide wave progression using custom boss logic later
+        document.getElementById('wave-gauge').style.display = 'none';
     } else {
         document.getElementById('wave-gauge').style.display = 'flex';
-        waveText.textContent = `Wave: 1`;
+        // 일반 모드 시작일 때는 저장된 웨이브 정보를 로드
+        wave = parseInt(localStorage.getItem('nodebuster_saved_wave')) || 1;
+        waveText.textContent = `Wave: ${wave}`;
     }
 
-    score = 0; wave = 1; killsInWave = 0; bullets = []; enemies = []; particles = []; dropItems = []; customWalls = []; portals = [];
+    score = 0; killsInWave = 0; bullets = []; enemies = []; particles = []; dropItems = []; customWalls = []; portals = [];
+    if (currentMode !== 'normal') wave = 1; // 일반 모드가 아닐 경우 wave는 1 초기화 보장
+
     ultimateCharge = 0; ultimateReady = false;
     tower.pulse = 1.0; isAttackMode = false;
+    mineShakeTimer = 10.0; // Start with 10s until first shake
 
     updateGaugesUI(); // UI 강제 초기화 (빈 게이지 상태)
 
@@ -1643,6 +2618,11 @@ function startGame(mode = 'normal') {
         setTimeout(() => {
             spawnTargetBoss(currentMode);
         }, 1000); // 1s delay for dramatic effect
+    } else if (currentMode === 'mine') {
+        // Guarantee a core mineral node at the very start so the player can start extracting immediately
+        setTimeout(() => {
+            spawnAnomalyEnemy('mineral_node', tower.x, tower.y - 200, Math.PI / 2, 0);
+        }, 500);
     }
 
     scoreText.textContent = `Score: ${score}`;
@@ -1663,9 +2643,51 @@ function startGame(mode = 'normal') {
 function gameOver(reason) {
     gameState = 'gameOver';
     finalScoreText.textContent = `FINAL SCORE: ${score}`;
-    xpGainedText.textContent = `Gained ${score} XP`; // Assuming 1 XP per score as per addXP(1)
+    xpGainedText.textContent = `Gained ${score} XP`;
     gameOverPanel.classList.remove('hidden');
     ingameHud.classList.add('hidden');
+}
+
+// ── Mine Session End ─────────────────────────────────────────────
+function endMineSession() {
+    if (gameState !== 'playing' || currentMode !== 'mine') return;
+    gameState = 'mineResult';
+
+    ingameHud.classList.add('hidden');
+    if (mineHud) mineHud.classList.add('hidden');
+
+    const lvCfg = MINE_LEVELS[selectedMineLevel] || MINE_LEVELS[1];
+    const earnedGold = Math.round(mineGold * lvCfg.goldMult);
+    const earnedShards = Math.round(mineShards * lvCfg.shardMult);
+
+    playerGold += earnedGold;
+    playerEternityShards += earnedShards;
+    localStorage.setItem('nodebuster_shards', playerEternityShards);
+
+    // Mine XP
+    const xpEarned = Math.round((mineNodeCount * 100 + earnedGold * 0.01) * lvCfg.mineXpMult);
+    mineXP += xpEarned;
+    localStorage.setItem('nodebuster_mine_xp', mineXP);
+
+    // Level-up check
+    let leveledUp = false;
+    for (let lv = mineLevel + 1; lv <= 5; lv++) {
+        if (mineXP >= MINE_XP_THRESHOLDS[lv]) { mineLevel = lv; leveledUp = true; } else break;
+    }
+    localStorage.setItem('nodebuster_mine_level', mineLevel);
+    saveProgress();
+
+    // Show result panel
+    const resultPanel = document.getElementById('mine-result-panel');
+    const rewardGoldEl = document.getElementById('mine-reward-gold');
+    const rewardShardsEl = document.getElementById('mine-reward-shards');
+    const rewardDescEl = document.getElementById('mine-result-desc');
+    if (rewardGoldEl) rewardGoldEl.textContent = `+${earnedGold}`;
+    if (rewardShardsEl) rewardShardsEl.textContent = `+${earnedShards}`;
+    if (rewardDescEl) rewardDescEl.textContent = leveledUp
+        ? `🎉 MINE LEVEL UP! Lv.${mineLevel} 달성!`
+        : `노드 ${mineNodeCount}개 채굴 · Mine XP +${xpEarned}`;
+    if (resultPanel) resultPanel.classList.remove('hidden');
 }
 
 function gameLoop(timestamp) {
@@ -1676,6 +2698,47 @@ function gameLoop(timestamp) {
     }
     let dt = (timestamp - lastTime) / 1000;
     lastTime = timestamp;
+
+    if (cameraShakeTime > 0) {
+        cameraShakeTime -= dt * 1000;
+    }
+
+    // Mine Time Attack Countdown
+    if (currentMode === 'mine') {
+        mineTimeLeft -= dt;
+        const clampedTime = Math.max(0, mineTimeLeft);
+        const mins = Math.floor(clampedTime / 60);
+        const secs = Math.floor(clampedTime % 60);
+        if (mineCountdownEl) {
+            mineCountdownEl.textContent = `${mins}:${secs.toString().padStart(2, '0')}`;
+            // Flash red in last 30 seconds
+            mineCountdownEl.style.color = clampedTime <= 30 ? (Math.floor(performance.now() / 400) % 2 === 0 ? '#ff3333' : '#ff9900') : '#ffaa00';
+        }
+        if (mineTimeLeft <= 0) {
+            endMineSession();
+            return;
+        }
+    }
+
+    // Shop Upgrade: Nanobot Swarm Healing
+    let regenLvl = shopUpgrades.passiveRegen || 0;
+    if (regenLvl > 0 && tower.hp < tower.maxHp) {
+        tower.regenTimer += dt;
+        if (tower.regenTimer >= 5.0) { // Every 5 seconds
+            tower.regenTimer = 0;
+            tower.hp = Math.min(tower.maxHp, tower.hp + regenLvl); // 1 HP per level
+
+            // Tiny green heal particles
+            for (let i = 0; i < 3; i++) {
+                particles.push({
+                    x: tower.x + (Math.random() - 0.5) * 30,
+                    y: tower.y + (Math.random() - 0.5) * 30,
+                    vx: 0, vy: -20,
+                    life: 0.5, size: 2, color: '#00ff00', type: 'sparkle'
+                });
+            }
+        }
+    }
 
     let distToMouse = Math.hypot(tower.x - gameMouseX, tower.y - gameMouseY);
     isHovering = distToMouse < 60;
@@ -1690,6 +2753,12 @@ function gameLoop(timestamp) {
     // Auto-Battler Logic in Mine Mode
     if (currentMode === 'mine') {
         isAttackMode = true; // Always fire
+        mineShakeTimer -= dt;
+        if (mineShakeTimer <= 0) {
+            triggerCameraShake(1000, 15); // 1.0s shake, 15px intensity
+            mineShakeTimer = 10.0; // Every 10 seconds
+        }
+
         let closestDist = Infinity;
         let target = null;
         enemies.forEach(e => {
@@ -1699,19 +2768,22 @@ function gameLoop(timestamp) {
             }
         });
         if (target) {
-            gameMouseX = target.x;
-            gameMouseY = target.y;
+            // Use separate aim variables - DO NOT overwrite gameMouseX/Y (needed for player gold pickup)
+            tower.mineAimX = target.x;
+            tower.mineAimY = target.y;
         } else {
-            // No enemies, aim up
-            gameMouseX = tower.x;
-            gameMouseY = tower.y - 100;
+            tower.mineAimX = tower.x;
+            tower.mineAimY = tower.y - 100;
         }
     }
 
-    // Weapon Fire Logic
-    if (isAttackMode && WEAPONS[equippedWeapon] && WEAPONS[equippedWeapon].onUpdate) {
+    // Weapon Update Logic
+    if (WEAPONS[equippedWeapon] && WEAPONS[equippedWeapon].onUpdate) {
         let count = getBulletCount();
-        let angleToMouse = Math.atan2(gameMouseY - tower.y, gameMouseX - tower.x);
+        // In mine mode, tower aims at the target not the mouse pointer
+        let aimX = (currentMode === 'mine' && tower.mineAimX !== undefined) ? tower.mineAimX : gameMouseX;
+        let aimY = (currentMode === 'mine' && tower.mineAimY !== undefined) ? tower.mineAimY : gameMouseY;
+        let angleToMouse = Math.atan2(aimY - tower.y, aimX - tower.x);
         WEAPONS[equippedWeapon].onUpdate(dt, angleToMouse, count);
     }
 
@@ -1790,8 +2862,16 @@ function gameLoop(timestamp) {
         let r = Math.random();
         let cumulative = 0;
         let selectedEnemy = config.pools[0];
+
+        // Apply Shop Upgrade: Quantum Scanner (Increase Mineral Node chance)
+        let shardBonusRate = (shopUpgrades.shardDropRate || 0) * 0.05; // 5% flat chance increase per level
+
         for (let pool of config.pools) {
-            cumulative += pool.p;
+            let currentPoolChance = pool.p;
+            if (pool.type === 'mineral_node') {
+                currentPoolChance += shardBonusRate;
+            }
+            cumulative += currentPoolChance;
             if (r <= cumulative) {
                 selectedEnemy = pool;
                 break;
@@ -1799,7 +2879,11 @@ function gameLoop(timestamp) {
         }
 
         // Call factory mechanism
-        spawnAnomalyEnemy(selectedEnemy.type, x, y, angleToCenter, speed, selectedEnemy);
+        if (currentMode === 'mine') {
+            spawnMineEnemy(selectedEnemy.type, x, y, selectedEnemy);
+        } else {
+            spawnAnomalyEnemy(selectedEnemy.type, x, y, angleToCenter, speed, selectedEnemy);
+        }
 
         console.log(`Enemy spawned at: ${Math.round(x)}, ${Math.round(y)}, type: ${selectedEnemy.type}`);
         nextSpawnTime = timestamp + config.interval;
@@ -2383,6 +3467,19 @@ function gameLoop(timestamp) {
                                     }
                                     e.dead = true;
                                     for (let p = 0; p < 40; p++) particles.push({ x: e.x, y: e.y, vx: (Math.random() - 0.5) * 500, vy: (Math.random() - 0.5) * 500, life: 2.0, size: 5, color: '#ffd700', type: 'sparkle' });
+                                } else if (e.type === 'meteorite_mineral') {
+                                    let goldGain = 2000 + Math.floor(Math.random() * 2000);
+                                    let shardGain = 10 + Math.floor(Math.random() * 20);
+                                    if (currentMode === 'mine') {
+                                        mineGold += goldGain;
+                                        mineShards += shardGain;
+                                        mineNodeCount++;
+                                        if (mineGoldEl) mineGoldEl.textContent = mineGold;
+                                        if (mineShardsEl) mineShardsEl.textContent = mineShards;
+                                        if (mineNodesEl) mineNodesEl.textContent = mineNodeCount;
+                                    }
+                                    e.dead = true;
+                                    for (let p = 0; p < 40; p++) particles.push({ x: e.x, y: e.y, vx: (Math.random() - 0.5) * 500, vy: (Math.random() - 0.5) * 500, life: 2.0, size: 5, color: '#ffd700', type: 'sparkle' });
                                 }
                             }
                             // Completely ignore normal hit/bounce checks as the bullet travels through gap or hits core
@@ -2403,7 +3500,7 @@ function gameLoop(timestamp) {
                             diff = Math.atan2(Math.sin(diff), Math.cos(diff));
 
                             // 정확한 총알의 부피각도를 반영
-                            let bulletAng = Math.asin(Math.min(1, b.radius / Math.max(1, dist)));
+                            let bulletAng = Math.asin(Math.min(1, b.radius / Math.max(1, dist))) * 0.5;
 
                             if (Math.abs(diff) <= Math.PI / 3 + bulletAng) {
                                 hitArmor = true;
@@ -2507,47 +3604,70 @@ function gameLoop(timestamp) {
                         return; // 스킵해서 체력을 깎지 않음
                     }
 
-                    e.hp -= (b.damage || 1);
-                    b.active = false; // Mark for removal
-                    e.hitFlash = performance.now(); // 피격 시 하얗게 번쩍이는 타이머
-
-                    // 코어 타격 시 타격감(피격 이펙트) 추가
-                    for (let p = 0; p < 8; p++) {
-                        particles.push({
-                            x: b.x, y: b.y,
-                            vx: (Math.random() - 0.5) * 200, vy: (Math.random() - 0.5) * 200,
-                            life: 0.4, size: 2 + Math.random() * 2, color: '#ff003c', type: 'sparkle'
-                        });
-                    }
-
-                    // Split Shot (분열탄) 로직
-                    if (hasSkill('SplitShot') && !b.isFragment) {
-                        // 총알의 원래 방향(각도)
-                        let baseAngle = Math.atan2(b.vy, b.vx);
-                        let speed = Math.hypot(b.vx, b.vy) * 0.9; // 파편은 살짝 느리거나 비슷함
-                        let spread = 0.5; // V자 각도 (약 30도)
+                    // Base Hit Registration
+                    if (!hitArmor) {
                         let dmg = b.damage || 1;
+                        let hpReduced = false;
+                        if (e.type === 'red' && e.maxHp < 5) {
+                            dmg = 1; // 테두리가 있는 T1~T3 붉은 몬스터는 데미지에 무관하게 1대당 1씩만 까임
+                            if (e.maxHp > 1 && e.hp > 1) { // 껍질이 남아 있을 때 (즉사하지 않을 때) 파편 15개 연출 추가
+                                hpReduced = true;
+                            }
+                        }
+                        e.hp -= dmg;
 
-                        bullets.push({
-                            x: b.x, y: b.y,
-                            vx: Math.cos(baseAngle + spread) * speed,
-                            vy: Math.sin(baseAngle + spread) * speed,
-                            radius: b.radius, // 데미지(크기) 원본과 동일하게
-                            damage: dmg,
-                            isFragment: true, // 파편은 다시 분열하지 않음
-                            passedShields: b.passedShields ? new Set(b.passedShields) : new Set(), // 파편도 부모가 통과한 장갑 위상 그대로 상속
-                            ignoredEnemies: new Set([e]) // 자기가 태어난 몬스터는 다단히트하지 않고 관통
-                        });
-                        bullets.push({
-                            x: b.x, y: b.y,
-                            vx: Math.cos(baseAngle - spread) * speed,
-                            vy: Math.sin(baseAngle - spread) * speed,
-                            radius: b.radius,
-                            damage: dmg,
-                            isFragment: true,
-                            passedShields: b.passedShields ? new Set(b.passedShields) : new Set(),
-                            ignoredEnemies: new Set([e])
-                        });
+                        if (b.isUltimate) {
+                            // Ultimate bow shot penetrates - don't destroy it
+                            if (!b.ignoredEnemies) b.ignoredEnemies = new Set();
+                            b.ignoredEnemies.add(e);
+                        } else {
+                            b.active = false;
+                        }
+
+                        if (hpReduced) {
+                            for (let p = 0; p < 15; p++) {
+                                let angle = Math.random() * Math.PI * 2;
+                                let speed = 100 + Math.random() * 250;
+                                particles.push({
+                                    x: e.x, y: e.y,
+                                    vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed,
+                                    life: 1.0,  // 사망 연출과 동일한 지속시간
+                                    size: 2 + Math.random() * 4, // 사망 연출과 동일한 사이즈 (기존 3에서 4로 변경)
+                                    color: e.color || ((e.type === 'red' || e.type === 'tanker' || e.type === 'bomber') ? '#ff003c' : '#fff'),
+                                    angle: angle,
+                                    rotSpeed: (Math.random() - 0.5) * 10
+                                });
+                            }
+                        }
+
+                        // Split Shot implementation for global skill
+                        let splitShotLevel = getSkillLevel('SplitShot');
+                        if (splitShotLevel > 0 && !b.isFragment) {
+                            let baseAngle = Math.atan2(b.vy, b.vx);
+                            let spread = Math.PI / 4; // 45 degrees
+                            let speed = Math.hypot(b.vx, b.vy) * 0.8;
+
+                            bullets.push({
+                                x: b.x, y: b.y,
+                                vx: Math.cos(baseAngle + spread) * speed,
+                                vy: Math.sin(baseAngle + spread) * speed,
+                                radius: b.radius, // 데미지(크기) 원본과 동일하게
+                                damage: dmg,
+                                isFragment: true, // 파편은 다시 분열하지 않음
+                                passedShields: b.passedShields ? new Set(b.passedShields) : new Set(), // 파편도 부모가 통과한 장갑 위상 그대로 상속
+                                ignoredEnemies: new Set([e]) // 자기가 태어난 몬스터는 다단히트하지 않고 관통
+                            });
+                            bullets.push({
+                                x: b.x, y: b.y,
+                                vx: Math.cos(baseAngle - spread) * speed,
+                                vy: Math.sin(baseAngle - spread) * speed,
+                                radius: b.radius,
+                                damage: dmg,
+                                isFragment: true,
+                                passedShields: b.passedShields ? new Set(b.passedShields) : new Set(),
+                                ignoredEnemies: new Set([e])
+                            });
+                        }
                     }
 
                     if (e.hp <= 0) {
@@ -2602,19 +3722,44 @@ function gameLoop(timestamp) {
         if (item.y < minY && item.vy < 0) item.vy *= -1;
         if (item.y > maxY && item.vy > 0) item.vy *= -1;
 
-        // 마우스 커서 콜리전 (비벼서 먹기) - 픽업 반경 대략 35px
+        // 마우스 커서 콜리전 (비벼서 먹기)
+        // 광산 모드: 마우스(120px) OR 타워(120px) 모두 수집 가능
         if (!item.collected) {
+            let pickupRadius = currentMode === 'mine' ? 120 : 60; // 35에서 60으로 수정해 마우스로 쉽게 먹게 함
             let distToMouse = Math.hypot(item.x - gameMouseX, item.y - gameMouseY);
-            if (distToMouse < 35) {
+            let distToTower = currentMode === 'mine' ? Math.hypot(item.x - tower.x, item.y - tower.y) : Infinity;
+            if (distToMouse < pickupRadius || distToTower < 120) {
                 // 수집 이펙트 및 스코어 증가
                 item.collected = true;
                 if (item.type === 'gold') {
                     playerGold += item.value;
+                    waveGoldGain += item.value; // Track gold for wave summary
                     const goldText = document.getElementById('gold-text');
                     if (goldText) goldText.textContent = `GOLD: ${playerGold}`;
+                    // In mine mode: the manually collected gold also adds to the mine session counter
+                    if (currentMode === 'mine') {
+                        mineGold += item.value;
+                        if (mineGoldEl) mineGoldEl.textContent = mineGold;
+                    }
                     saveProgress();
-                    // 먹는 짤짤이 파티클
-                    particles.push({ x: item.x, y: item.y, vx: 0, vy: -50, life: 0.5, size: 3, color: '#ffd700', type: 'sparkle' });
+                    // 광산 모드: 돈 먹는 화려한 코인 이펩트
+                    if (currentMode === 'mine') {
+                        // 황금 코인들이 어러 방향으로 툴어오르는 팬 클러스
+                        for (let c = 0; c < 8; c++) {
+                            let ang = -Math.PI / 2 + (Math.random() - 0.5) * Math.PI * 0.9; // mostly upward
+                            let spd = 120 + Math.random() * 200;
+                            particles.push({ x: item.x, y: item.y, vx: Math.cos(ang) * spd, vy: Math.sin(ang) * spd, life: 0.8, size: 5 + Math.random() * 4, color: c % 2 === 0 ? '#ffd700' : '#ffaa00', type: 'coin' });
+                        }
+                        // 반짝이는 괈드 링 플래시
+                        particles.push({ x: item.x, y: item.y, vx: 0, vy: 0, life: 0.4, size: 40, color: '#ffd700', type: 'flash' });
+                        // +금액 텍스트 파티클 (type: 'goldtext')
+                        particles.push({ x: item.x, y: item.y - 10, vx: 0, vy: -80, life: 1.0, size: 14, color: '#ffd700', type: 'goldtext', text: `+${item.value}` });
+                    } else {
+                        // 일반 모드는 간단한 파티클
+                        particles.push({ x: item.x, y: item.y, vx: 0, vy: -50, life: 0.5, size: 3, color: '#ffd700', type: 'sparkle' });
+                        // 획득 시 만족도를 위해 +금액 텍스트 추가
+                        particles.push({ x: item.x, y: item.y - 10, vx: 0, vy: -80, life: 1.0, size: 14, color: '#ffd700', type: 'goldtext', text: `+${item.value}` });
+                    }
                 } else if (item.type === 'xp') {
                     addXP(item.value);
                     particles.push({ x: item.x, y: item.y, vx: 0, vy: -50, life: 0.5, size: 4, color: '#00ffff', type: 'sparkle' });
@@ -2629,6 +3774,72 @@ function gameLoop(timestamp) {
         }
     });
     dropItems = dropItems.filter(item => item.life > 0 && !item.collected);
+
+    // === MINE MODE: Enemies chase and steal dropped gold coins ===
+    if (currentMode === 'mine') {
+        dropItems.forEach(item => {
+            if (item.collected || item.type !== 'gold') return;
+            // Tag gold as 'fleeable' so enemies can target it without a ref loop
+            enemies.forEach(e => {
+                if (e.dead || e.type === 'mineral_node') return;
+                let distToGold = Math.hypot(e.x - item.x, e.y - item.y);
+                // Within chase range: 220px - move toward gold
+                if (distToGold < 220 && !item.collected) {
+                    let steerAngle = Math.atan2(item.y - e.y, item.x - e.x);
+                    let steerSpeed = 80;
+                    e.vx = Math.cos(steerAngle) * steerSpeed;
+                    e.vy = Math.sin(steerAngle) * steerSpeed;
+                }
+                // Within steal range: 20px - eat the gold!
+                if (distToGold < 20 && !item.collected) {
+                    item.collected = true;
+                    const stolenAmt = item.value || 0;
+                    // Subtract from mine session accumulator
+                    if (currentMode === 'mine') {
+                        mineGold = Math.max(0, mineGold - stolenAmt);
+                        if (mineGoldEl) mineGoldEl.textContent = mineGold;
+                    }
+                    // Red x-mark flash to show theft
+                    for (let p = 0; p < 8; p++) particles.push({ x: item.x, y: item.y, vx: (Math.random() - 0.5) * 150, vy: (Math.random() - 0.5) * 150, life: 0.7, size: 4, color: '#ff3333', type: 'sparkle' });
+                    particles.push({ x: item.x, y: item.y + 10, vx: 0, vy: -80, life: 0.9, size: 5, color: '#ff4444', type: 'sparkle' });
+                }
+            });
+        });
+        // Re-filter after potential enemy collection
+        dropItems = dropItems.filter(item => item.life > 0 && !item.collected);
+
+        // === SPECIAL ENEMY AI (mine mode) ===
+        const _lvCfg = MINE_LEVELS[selectedMineLevel] || MINE_LEVELS[1];
+        const _stealR = _lvCfg.stealRadius || 0;
+        enemies.forEach(e => {
+            if (e.dead) return;
+            // Gold Thief: hunts gold coins at stealRadius, eat within 18px
+            if (e.type === 'gold_thief') {
+                let nearest = null, ndist = Infinity;
+                dropItems.forEach(it => { if (!it.collected && it.type === 'gold') { let d = Math.hypot(e.x - it.x, e.y - it.y); if (d < ndist) { ndist = d; nearest = it; } } });
+                if (nearest && ndist < _stealR) {
+                    let a = Math.atan2(nearest.y - e.y, nearest.x - e.x);
+                    e.vx = Math.cos(a) * 160; e.vy = Math.sin(a) * 160;
+                }
+                if (nearest && ndist < 18 && !nearest.collected) {
+                    nearest.collected = true;
+                    mineGold = Math.max(0, mineGold - (nearest.value || 0));
+                    if (mineGoldEl) mineGoldEl.textContent = mineGold;
+                    for (let p = 0; p < 5; p++) particles.push({ x: nearest.x, y: nearest.y, vx: (Math.random() - 0.5) * 100, vy: -80 - Math.random() * 60, life: 0.6, size: 4, color: '#ff2200', type: 'sparkle' });
+                }
+            }
+            // Rush Guardian: speed burst below 30% HP
+            if (e.type === 'rush_guardian') {
+                if (e.hp < e.maxHp * 0.3 && !e._rushing) {
+                    e._rushing = true;
+                    let a = Math.atan2(tower.y - e.y, tower.x - e.x);
+                    e.vx = Math.cos(a) * 350; e.vy = Math.sin(a) * 350;
+                    for (let p = 0; p < 6; p++) particles.push({ x: e.x, y: e.y, vx: (Math.random() - 0.5) * 80, vy: (Math.random() - 0.5) * 80, life: 0.5, size: 5, color: '#ff4400', type: 'sparkle' });
+                }
+            }
+        });
+        dropItems = dropItems.filter(item => item.life > 0 && !item.collected);
+    }
 
     // Update Portals
     portals.forEach(p => {
@@ -2649,9 +3860,32 @@ function gameLoop(timestamp) {
 }
 
 function render() {
+    // Full-screen camera shake via CSS transform on canvas element
+    if (cameraShakeTime > 0) {
+        let sx = (Math.random() - 0.5) * cameraShakeIntensity;
+        let sy = (Math.random() - 0.5) * cameraShakeIntensity;
+        canvas.style.transform = `translate(calc(-50% + ${sx}px), calc(-50% + ${sy}px))`;
+    } else {
+        canvas.style.transform = 'translate(-50%, -50%)';
+    }
+
     ctx.clearRect(0, 0, canvas.width, canvas.height);
 
+    // Dynamic background color override for Mine Mode
+    if (currentMode === 'mine') {
+        const mineLvCfg = MINE_LEVELS[selectedMineLevel] || MINE_LEVELS[1];
+        ctx.fillStyle = mineLvCfg.bg;
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+    }
+
     if (gameState === 'lobby') return;
+
+    ctx.save(); // Camera shake base state (kept for test mode scale)
+    // No ctx.translate shake here anymore - CSS transform handles it
+    if (false) { // placeholder to keep structure intact
+        let sx = 0, sy = 0;
+        ctx.translate(sx, sy);
+    }
 
     if (isTestMode) {
         ctx.save();
@@ -2667,7 +3901,10 @@ function render() {
     let maxY = isTestMode ? canvas.height / 2 + canvas.height : canvas.height;
 
     // Grid
-    ctx.strokeStyle = 'rgba(0, 255, 255, 0.1)';
+    const gridStyle = currentMode === 'mine'
+        ? (MINE_LEVELS[selectedMineLevel] || MINE_LEVELS[1]).grid
+        : 'rgba(0, 255, 255, 0.1)';
+    ctx.strokeStyle = gridStyle;
     for (let x = minX; x < maxX; x += 50) { ctx.beginPath(); ctx.moveTo(x, minY); ctx.lineTo(x, maxY); ctx.stroke(); }
     for (let y = minY; y < maxY; y += 50) { ctx.beginPath(); ctx.moveTo(minX, y); ctx.lineTo(maxX, y); ctx.stroke(); }
 
@@ -2736,6 +3973,116 @@ function render() {
     // Glowing Hollow Enemies (Fixed: No shadowBlur to avoid invisibility)
     enemies.forEach(e => {
         ctx.save();
+
+        // ── Custom Mine Enemy Rendering ──────────────────────────────
+        if (e.isMineEnemy && !e.dead) {
+            const isFlashing = e.hitFlash && (performance.now() - e.hitFlash < 100);
+            const t = performance.now();
+            const hpRatio = Math.max(0, e.hp / e.maxHp);
+
+            ctx.shadowBlur = 18;
+            ctx.shadowColor = isFlashing ? '#ffffff' : (e.outlineColor || '#ff9900');
+
+            // Type-specific shape
+            if (e.type === 'mine_guardian') {
+                // 두꺼운 오렌지 원형 + 내부 십자 무늬
+                ctx.strokeStyle = isFlashing ? '#fff' : e.outlineColor;
+                ctx.fillStyle = isFlashing ? '#fff8' : e.color + '99';
+                ctx.lineWidth = 5;
+                ctx.beginPath(); ctx.arc(e.x, e.y, e.radius, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+                // 십자 장식
+                ctx.strokeStyle = (e.outlineColor || '#ff9900') + 'aa';
+                ctx.lineWidth = 2;
+                ctx.beginPath(); ctx.moveTo(e.x - e.radius * 0.6, e.y); ctx.lineTo(e.x + e.radius * 0.6, e.y); ctx.stroke();
+                ctx.beginPath(); ctx.moveTo(e.x, e.y - e.radius * 0.6); ctx.lineTo(e.x, e.y + e.radius * 0.6); ctx.stroke();
+                // 외곽 회전 링
+                ctx.strokeStyle = e.outlineColor + '66';
+                ctx.lineWidth = 2;
+                ctx.beginPath(); ctx.arc(e.x, e.y, e.radius + 7 + Math.sin(t / 300) * 3, 0, Math.PI * 2); ctx.stroke();
+
+            } else if (e.type === 'gold_thief') {
+                // 날씬한 마름모 - 빠르고 작음
+                ctx.strokeStyle = isFlashing ? '#fff' : e.outlineColor;
+                ctx.fillStyle = isFlashing ? '#fff8' : e.color + 'cc';
+                ctx.lineWidth = 3;
+                ctx.beginPath();
+                ctx.moveTo(e.x, e.y - e.radius * 1.4);
+                ctx.lineTo(e.x + e.radius * 0.8, e.y);
+                ctx.lineTo(e.x, e.y + e.radius * 1.4);
+                ctx.lineTo(e.x - e.radius * 0.8, e.y);
+                ctx.closePath(); ctx.fill(); ctx.stroke();
+                // 반짝이는 훔침 이펙트
+                if (Math.random() < 0.3) {
+                    ctx.strokeStyle = '#ffd70088';
+                    ctx.beginPath(); ctx.arc(e.x, e.y, e.radius + 5 + Math.random() * 8, 0, Math.PI * 2); ctx.stroke();
+                }
+
+            } else if (e.type === 'thief_guardian') {
+                // 청록색 반원 방패 (앞 방향 절반만)
+                ctx.strokeStyle = isFlashing ? '#fff' : e.outlineColor;
+                ctx.fillStyle = isFlashing ? '#fff8' : e.color + 'aa';
+                ctx.lineWidth = 4;
+                ctx.beginPath(); ctx.arc(e.x, e.y, e.radius, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+                // 안쪽 골드색 아이콘 (금화 추적 상태 표시)
+                const iconC = e._switchedToGold ? '#ffd700' : e.outlineColor;
+                ctx.strokeStyle = iconC;
+                ctx.lineWidth = 2;
+                ctx.beginPath(); ctx.arc(e.x, e.y, e.radius * 0.45, 0, Math.PI * 2); ctx.stroke();
+
+            } else if (e.type === 'rush_guardian') {
+                // 붉은 삼각형, HP↓마다 더 밝아짐
+                const brightness = e._rushing ? 1.4 : 1.0;
+                ctx.strokeStyle = isFlashing ? '#fff' : e.outlineColor;
+                ctx.fillStyle = isFlashing ? '#fff8' : e.color + (e._rushing ? 'ff' : '99');
+                ctx.lineWidth = 4 + (e._rushing ? 3 : 0);
+                const angle = Math.atan2(tower.y - e.y, tower.x - e.x);
+                ctx.beginPath();
+                ctx.moveTo(e.x + Math.cos(angle) * e.radius * 1.3, e.y + Math.sin(angle) * e.radius * 1.3);
+                ctx.lineTo(e.x + Math.cos(angle + 2.4) * e.radius, e.y + Math.sin(angle + 2.4) * e.radius);
+                ctx.lineTo(e.x + Math.cos(angle - 2.4) * e.radius, e.y + Math.sin(angle - 2.4) * e.radius);
+                ctx.closePath(); ctx.fill(); ctx.stroke();
+                // 돌격 중 화염 이펙트
+                if (e._rushing && Math.random() < 0.5) {
+                    for (let p = 0; p < 2; p++) particles.push({ x: e.x, y: e.y, vx: (Math.random() - 0.5) * 80, vy: (Math.random() - 0.5) * 80, life: 0.3, size: 4, color: '#ff6600', type: 'sparkle' });
+                }
+
+            } else if (e.type === 'splitter_guardian') {
+                // 진보라 육각형 + 분열 기호
+                ctx.strokeStyle = isFlashing ? '#fff' : e.outlineColor;
+                ctx.fillStyle = isFlashing ? '#fff8' : e.color + 'cc';
+                ctx.lineWidth = 5;
+                ctx.beginPath();
+                for (let i = 0; i < 6; i++) {
+                    const a = (Math.PI / 3) * i + t / 2000;
+                    const px = e.x + Math.cos(a) * e.radius, py = e.y + Math.sin(a) * e.radius;
+                    i === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py);
+                }
+                ctx.closePath(); ctx.fill(); ctx.stroke();
+                // 분열 × 기호
+                ctx.strokeStyle = '#aa33ffcc';
+                ctx.lineWidth = 2;
+                ctx.beginPath(); ctx.moveTo(e.x - 10, e.y - 10); ctx.lineTo(e.x + 10, e.y + 10); ctx.stroke();
+                ctx.beginPath(); ctx.moveTo(e.x + 10, e.y - 10); ctx.lineTo(e.x - 10, e.y + 10); ctx.stroke();
+            }
+
+            // HP Bar (아래쪽)
+            const barW = e.radius * 2, barH = 5;
+            const barX = e.x - e.radius, barY = e.y + e.radius + 8;
+            ctx.shadowBlur = 0;
+            ctx.fillStyle = '#333'; ctx.fillRect(barX, barY, barW, barH);
+            ctx.fillStyle = hpRatio > 0.5 ? '#00ff88' : hpRatio > 0.25 ? '#ffaa00' : '#ff3333';
+            ctx.fillRect(barX, barY, barW * hpRatio, barH);
+            // Label
+            ctx.fillStyle = '#ffffffcc';
+            ctx.font = '9px Orbitron,monospace';
+            ctx.textAlign = 'center';
+            ctx.fillText(e.label || e.type, e.x, e.y + e.radius + 24);
+
+            ctx.restore();
+            return; // 커스텀 렌더링 완료, 기본 루프 건너뜀
+        }
+        // ── End Custom Mine Enemy Rendering ──────────────────────────
+
         if (e.type === 'golden_goblin') {
             ctx.strokeStyle = '#ffd700'; // Gold
             ctx.fillStyle = 'rgba(255, 215, 0, 0.4)';
@@ -2889,8 +4236,8 @@ function render() {
                     ctx.beginPath(); ctx.arc(e.x + Math.cos(a) * dist, e.y + Math.sin(a) * dist, 6 + pulse * 2 + (e.isTrembling ? Math.random() * 2 : 0), 0, Math.PI * 2); ctx.fill();
                 }
             } else if (e.type === 'mineral_node') {
-                ctx.strokeStyle = isFlashing ? '#ffffff' : '#8a2be2';
-                ctx.fillStyle = isFlashing ? '#ffffff' : 'rgba(138, 43, 226, 0.5)';
+                ctx.strokeStyle = isFlashing ? '#ffffff' : '#ffaa00';
+                ctx.fillStyle = isFlashing ? '#ffffff' : 'rgba(255, 150, 0, 0.5)';
                 ctx.lineWidth = 4;
 
                 // Draw Crystal Shape
@@ -2906,9 +4253,13 @@ function render() {
 
                 // Draw inner core representing HP left
                 let hpRatio = Math.max(0, e.hp / e.maxHp);
-                ctx.fillStyle = `rgba(255, 100, 255, ${0.5 + Math.sin(performance.now() / 300) * 0.2})`;
+                ctx.fillStyle = `rgba(255, 220, 50, ${0.5 + Math.sin(performance.now() / 300) * 0.2})`;
                 ctx.beginPath(); ctx.arc(e.x, e.y, e.radius * 0.5 * hpRatio, 0, Math.PI * 2); ctx.fill();
 
+                // Sparkles on hit
+                if (isFlashing) {
+                    for (let p = 0; p < 3; p++) particles.push({ x: e.x, y: e.y, vx: (Math.random() - 0.5) * 200, vy: (Math.random() - 0.5) * 200, life: 0.5, size: 3, color: '#ffd700', type: 'sparkle' });
+                }
             } else if (e.type.startsWith('meteorite_')) {
                 let isOnCooldown = performance.now() < e.triggerCooldown;
                 let color = e.type === 'meteorite_nova' ? '#ff00ff' : e.type === 'meteorite_blackhole' ? '#8a2be2' : '#ffd700';
@@ -3213,6 +4564,35 @@ function render() {
                 ctx.fillStyle = `rgba(255, 255, 100, ${p.life * twinkle})`;
                 ctx.beginPath(); ctx.arc(p.x, p.y, p.size * (1 + twinkle), 0, Math.PI * 2); ctx.fill();
             }
+        } else if (p.type === 'coin') {
+            // 코인 파티클: 황금 원형 + 하이라이트
+            ctx.save();
+            ctx.globalAlpha = Math.min(1, p.life * 1.5);
+            ctx.fillStyle = p.color || '#ffd700';
+            ctx.strokeStyle = 'rgba(255,255,255,0.6)';
+            ctx.lineWidth = 1.5;
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+            ctx.fillStyle = `rgba(255,255,255,${p.life * 0.7})`;
+            ctx.beginPath();
+            ctx.arc(p.x - p.size * 0.3, p.y - p.size * 0.3, p.size * 0.38, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+        } else if (p.type === 'goldtext') {
+            // +금액 텍스트 파티클
+            ctx.save();
+            ctx.globalAlpha = Math.min(1, p.life * 1.2);
+            ctx.font = `bold ${Math.round(p.size)}px 'Orbitron', monospace`;
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.lineWidth = 3;
+            ctx.strokeStyle = '#000';
+            ctx.strokeText(p.text || '+', p.x, p.y);
+            ctx.fillStyle = p.color || '#ffd700';
+            ctx.fillText(p.text || '+', p.x, p.y);
+            ctx.restore();
         } else {
             ctx.save();
             ctx.translate(p.x, p.y);
@@ -3273,30 +4653,352 @@ function render() {
     if (isTestMode) {
         ctx.restore();
     }
+
+    ctx.restore(); // Restore camera shake state
 }
 
 // Start
 showLobby();
 requestAnimationFrame(gameLoop);
 
+// Setup Weapon UPGRADE Logic
+let selectedUpgradeWeapon = equippedWeapon;
+
+function renderInventorySlots() {
+    document.querySelectorAll('.item-slot').forEach(slot => {
+        let weaponId = slot.getAttribute('data-id');
+        let currentGrade = weaponGrades[weaponId] || 0;
+
+        // Remove old grade classes
+        for (let i = 0; i <= 5; i++) slot.classList.remove('grade-' + i);
+        slot.classList.add('grade-' + currentGrade);
+
+        // Add label if doesn't exist
+        let label = slot.querySelector('.grade-label');
+        if (!label) {
+            label = document.createElement('div');
+            label.className = 'grade-label';
+            slot.appendChild(label);
+        }
+        label.textContent = WEAPON_GRADES_INFO[currentGrade].name;
+    });
+}
+
+function updateUpgradePanel(weaponId) {
+    selectedUpgradeWeapon = weaponId;
+    const upgradeSection = document.getElementById('weapon-upgrade-section');
+    if (!weaponId) {
+        upgradeSection.style.display = 'none';
+        return;
+    }
+    upgradeSection.style.display = 'flex';
+
+    let currentGrade = weaponGrades[weaponId] || 0;
+    let info = WEAPON_GRADES_INFO[currentGrade];
+    let weaponObj = WEAPONS[weaponId] || { name: weaponId };
+
+    document.getElementById('upgrade-weapon-name').textContent = weaponObj.name.toUpperCase();
+
+    let nextGrade = currentGrade + 1;
+    let btn = document.getElementById('btn-upgrade-weapon');
+    let statsDiv = document.getElementById('upgrade-weapon-stats');
+
+    if (nextGrade >= WEAPON_GRADES_INFO.length) {
+        statsDiv.innerHTML = `Grade: <span style="color:${info.color}">${info.name}</span> (DMG x${info.mult}) ➜ <span style="color:#ff00ff">MAX LEVEL</span>`;
+        btn.textContent = 'MAX LEVEL REACHED';
+        btn.disabled = true;
+        btn.style.filter = 'grayscale(100%)';
+        btn.style.opacity = '0.5';
+    } else {
+        let nextInfo = WEAPON_GRADES_INFO[nextGrade];
+        statsDiv.innerHTML = `Grade: <span style="color:${info.color}">${info.name}</span> (DMG x${info.mult}) ➜ <span style="color:${nextInfo.color}">${nextInfo.name}</span> (x${nextInfo.mult})`;
+
+        let costStr = info.currency === 'gold' ? `${info.cost} G` : `${info.cost} SHARDS`;
+        btn.textContent = `UPGRADE (${costStr})`;
+        btn.disabled = false;
+        btn.style.filter = 'none';
+
+        // Check if can afford
+        if ((info.currency === 'gold' && playerGold >= info.cost) || (info.currency === 'shards' && playerEternityShards >= info.cost)) {
+            btn.style.opacity = '1.0';
+            btn.style.cursor = 'none'; // Will use game cursor
+        } else {
+            btn.style.opacity = '0.4';
+            btn.style.cursor = 'not-allowed';
+        }
+    }
+}
+
+document.getElementById('btn-upgrade-weapon').addEventListener('click', () => {
+    if (!selectedUpgradeWeapon) return;
+    let currentGrade = weaponGrades[selectedUpgradeWeapon] || 0;
+    if (currentGrade >= WEAPON_GRADES_INFO.length - 1) return; // Maxed out
+
+    let info = WEAPON_GRADES_INFO[currentGrade];
+    let canUpgrade = false;
+
+    if (info.currency === 'gold' && playerGold >= info.cost) {
+        playerGold -= info.cost;
+        canUpgrade = true;
+    } else if (info.currency === 'shards' && playerEternityShards >= info.cost) {
+        playerEternityShards -= info.cost;
+        canUpgrade = true;
+    }
+
+    if (canUpgrade) {
+        weaponGrades[selectedUpgradeWeapon]++;
+        saveProgress();
+        renderInventorySlots();
+        updateUpgradePanel(selectedUpgradeWeapon);
+        updateIngameLevelUI(); // Updates gold and shards visually
+    }
+});
+
+// --- Weapon Stats Tooltip Logic ---
+const weaponTooltip = document.getElementById('weapon-tooltip');
+
+function getWeaponStats(weaponId) {
+    let baseDmg = 1;
+    let rateStr = "-";
+    let desc = "";
+    let icon = "🏹";
+
+    switch (weaponId) {
+        case 'chargingBow':
+            baseDmg = 5;
+            let chargeLvl = getSkillLevel('BowCharge');
+            let reqChargeTime = 3000 - (chargeLvl * 500);
+            rateStr = (reqChargeTime / 1000).toFixed(1) + "s Charge";
+            desc = "Hold to charge energy.\nReleases powerful piercing shot.";
+            icon = "🏹";
+            break;
+        case 'quickBow':
+            baseDmg = 5;
+            rateStr = "Variable Speed";
+            desc = "Charge increases projectile speed.\nQuick clicks for slow shots.";
+            icon = "⚡";
+            break;
+        case 'autoBlaster':
+            baseDmg = 1;
+            rateStr = (1000 / getFireRate()).toFixed(1) + " / sec";
+            desc = "Automatically fires single or spread shots based on skill tree.";
+            icon = "🔫";
+            break;
+        case 'testBlaster':
+            baseDmg = 1;
+            rateStr = "1.0 / sec";
+            desc = "Test weapon. Super fast bullets.";
+            icon = "⚡";
+            break;
+    }
+
+    return { baseDmg, rateStr, desc, icon };
+}
+
+function showWeaponTooltip(weaponId, e) {
+    if (!weaponId) return;
+
+    let wObj = WEAPONS[weaponId];
+    if (!wObj) return;
+
+    let currentGrade = weaponGrades[weaponId] || 0;
+    let gInfo = WEAPON_GRADES_INFO[currentGrade];
+    let stats = getWeaponStats(weaponId);
+
+    document.getElementById('wpn-tip-icon').textContent = stats.icon;
+    document.getElementById('wpn-tip-name').textContent = wObj.name.toUpperCase();
+
+    let gradeHtml = `<span style="color:${gInfo.color}; font-weight:bold;">${gInfo.name}</span>`;
+    document.getElementById('wpn-tip-grade-text').innerHTML = gradeHtml;
+    document.getElementById('weapon-tooltip').style.borderColor = gInfo.color;
+
+    let totalDmg = (stats.baseDmg * gInfo.mult).toFixed(1);
+
+    let statsHtml = `
+        <div class="wpn-stat-row">
+            <span>Base DMG:</span>
+            <span class="wpn-stat-val">${stats.baseDmg}</span>
+        </div>
+        <div class="wpn-stat-row">
+            <span>Grade Mult:</span>
+            <span class="wpn-stat-val" style="color:${gInfo.color}">x${gInfo.mult}</span>
+        </div>
+        <div class="wpn-stat-row" style="margin-top: 5px; border-top: 1px dotted #555; padding-top: 5px;">
+            <span>Final DMG:</span>
+            <span class="wpn-stat-total">${totalDmg}</span>
+        </div>
+        <div class="wpn-stat-row" style="margin-top: 5px;">
+            <span>Action Speed:</span>
+            <span class="wpn-stat-val" style="font-size:10px;">${stats.rateStr}</span>
+        </div>
+    `;
+    document.getElementById('wpn-tip-stats').innerHTML = statsHtml;
+    document.getElementById('wpn-tip-desc').textContent = stats.desc;
+
+    weaponTooltip.classList.remove('hidden');
+    moveWeaponTooltip(e);
+}
+
+function moveWeaponTooltip(e) {
+    if (weaponTooltip.classList.contains('hidden')) return;
+    // Add offset so cursor doesn't cover tooltip
+    let x = e.clientX + 15;
+    let y = e.clientY + 15;
+
+    // Boundary checks
+    const tw = weaponTooltip.offsetWidth;
+    const th = weaponTooltip.offsetHeight;
+    if (x + tw > window.innerWidth) x = window.innerWidth - tw - 10;
+    if (y + th > window.innerHeight) y = window.innerHeight - th - 10;
+
+    weaponTooltip.style.left = x + 'px';
+    weaponTooltip.style.top = y + 'px';
+}
+
+function hideWeaponTooltip() {
+    weaponTooltip.classList.add('hidden');
+}
+
+// Inventory Drag & Drop Order
+function saveInventoryOrder() {
+    const grid = document.getElementById('item-grid');
+    if (!grid) return;
+    const slots = Array.from(grid.querySelectorAll('.item-slot'));
+    const order = slots.map(s => s.getAttribute('data-id'));
+    localStorage.setItem('inventoryOrder', JSON.stringify(order));
+}
+
+function loadInventoryOrder() {
+    const savedStr = localStorage.getItem('inventoryOrder');
+    if (savedStr) {
+        try {
+            const order = JSON.parse(savedStr);
+            const grid = document.getElementById('item-grid');
+            if (!grid) return;
+            order.forEach(id => {
+                const slot = grid.querySelector(`.item-slot[data-id="${id}"]`);
+                if (slot) grid.appendChild(slot);
+            });
+        } catch (e) { }
+    }
+}
+loadInventoryOrder();
+
 // Initialize default equipped display
+renderInventorySlots();
+updateUpgradePanel(equippedWeapon);
+
+let draggedSlot = null;
+
 document.querySelectorAll('.item-slot').forEach(slot => {
+    // Drag & Drop Setup
+    slot.setAttribute('draggable', 'true');
+    slot.addEventListener('dragstart', (e) => {
+        draggedSlot = slot;
+        e.dataTransfer.effectAllowed = 'move';
+        setTimeout(() => slot.classList.add('dragging'), 0);
+    });
+    slot.addEventListener('dragend', () => {
+        slot.classList.remove('dragging');
+        draggedSlot = null;
+        saveInventoryOrder();
+    });
+    slot.addEventListener('dragover', (e) => {
+        e.preventDefault();
+        e.dataTransfer.dropEffect = 'move';
+    });
+    slot.addEventListener('drop', (e) => {
+        e.preventDefault();
+        if (draggedSlot && draggedSlot !== slot) {
+            const grid = document.getElementById('item-grid');
+            const allSlots = Array.from(grid.querySelectorAll('.item-slot'));
+            const draggedIndex = allSlots.indexOf(draggedSlot);
+            const targetIndex = allSlots.indexOf(slot);
+
+            if (draggedIndex < targetIndex) {
+                grid.insertBefore(draggedSlot, slot.nextSibling);
+            } else {
+                grid.insertBefore(draggedSlot, slot);
+            }
+        }
+    });
+
     slot.classList.remove('equipped');
     if (slot.getAttribute('data-id') === equippedWeapon) {
         slot.classList.add('equipped');
+        slot.classList.add('selected');
     }
 
-    // Equip on click
+    // Equip and select on click
     slot.addEventListener('click', () => {
-        document.querySelectorAll('.item-slot').forEach(s => s.classList.remove('equipped'));
+        document.querySelectorAll('.item-slot').forEach(s => {
+            s.classList.remove('equipped');
+            s.classList.remove('selected');
+        });
         slot.classList.add('equipped');
+        slot.classList.add('selected');
         equippedWeapon = slot.getAttribute('data-id');
+        saveProgress(); // 무기 장착 시 저장
 
         if (WEAPONS[equippedWeapon] && WEAPONS[equippedWeapon].onEquip) {
             WEAPONS[equippedWeapon].onEquip();
         }
         refreshSkillNodes();
+        updateUpgradePanel(equippedWeapon);
+    });
+
+    // Tooltip Events
+    slot.addEventListener('mouseenter', (e) => {
+        showWeaponTooltip(slot.getAttribute('data-id'), e);
+    });
+    slot.addEventListener('mousemove', (e) => {
+        moveWeaponTooltip(e);
+    });
+    slot.addEventListener('mouseleave', () => {
+        hideWeaponTooltip();
     });
 });
 
 // End of file
+
+// === QA 패널: 광산 레벨 즉시 변경 ===
+(function injectMineLevelQA() {
+    const qaPanel = document.getElementById('qa-panel');
+    if (!qaPanel) return;
+
+    const section = document.createElement('div');
+    section.style.cssText = 'margin-top:8px;padding-top:8px;border-top:1px solid #333;';
+    section.innerHTML = `
+        <div style="font-family:Orbitron,monospace;font-size:10px;color:#ffaa00;margin-bottom:4px;text-align:center;">⛏ 광산 레벨 (난이도)</div>
+        <div style="display:flex;gap:4px;flex-wrap:wrap;justify-content:center;" id="qa-mine-level-btns">
+            ${[1, 2, 3, 4, 5].map(lv => `
+                <button id="qa-mine-lv${lv}" style="
+                    font-family:Orbitron,monospace;font-size:10px;padding:4px 7px;
+                    border:1px solid #ffaa00;background:rgba(255,170,0,0.1);
+                    color:#ffaa00;cursor:pointer;border-radius:3px;"
+                >Lv.${lv}</button>
+            `).join('')}
+        </div>
+        <div id="qa-mine-lv-label" style="font-family:monospace;font-size:9px;color:#aaa;text-align:center;margin-top:3px;"></div>
+    `;
+    qaPanel.appendChild(section);
+
+    const MINE_LV_NAMES = ['', '얕은 갱도', '중간 갱도', '깊은 갱도', '마그마 층', '고대 결정층'];
+    [1, 2, 3, 4, 5].forEach(lv => {
+        document.getElementById(`qa-mine-lv${lv}`).addEventListener('click', () => {
+            selectedMineLevel = lv;
+            const label = document.getElementById('qa-mine-lv-label');
+            if (label) label.textContent = `✔ ${MINE_LV_NAMES[lv]} 적용됨`;
+            // Update all mine level buttons highlight
+            [1, 2, 3, 4, 5].forEach(l => {
+                const b = document.getElementById(`qa-mine-lv${l}`);
+                if (b) b.style.background = l === lv ? 'rgba(255,170,0,0.5)' : 'rgba(255,170,0,0.1)';
+            });
+            // Visual feedback: brief flash on canvas
+            if (currentMode === 'mine') {
+                particles.push({ x: tower.x, y: tower.y - 60, vx: 0, vy: -60, life: 1.5, size: 6, color: '#ffaa00', type: 'goldtext', text: `LV.${lv} 적용!` });
+            }
+            console.log(`[QA] Mine level set to ${lv}: ${MINE_LV_NAMES[lv]}`);
+        });
+    });
+})();
