@@ -168,6 +168,9 @@ let SKILL_TREE_DATA = {
 };
 
 async function loadWeaponNodes() {
+    // NOTE: Each socket node carries both isSocket:true (read by game rendering at line ~5986)
+    // and nodeType:"socket" (read by 02_weapon_tool). When the tool writes back edited JSON,
+    // it must regenerate isSocket = (nodeType === 'socket') to prevent silent breakage.
     try {
         const res = await fetch('03_weapon_nodes.json');
         const data = await res.json();
