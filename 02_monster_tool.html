@@ -1,0 +1,2830 @@
+<!DOCTYPE html>
+<html lang="ko">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Nodebuster — Monster Balance Tool</title>
+    <link
+        href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=Orbitron:wght@400;700;900&family=JetBrains+Mono:wght@400;500;700&display=swap"
+        rel="stylesheet">
+    <style>
+        /* ===== RESET & ROOT ===== */
+        *,
+        *::before,
+        *::after {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        :root {
+            --bg-deep: #0a0a12;
+            --bg-card: #12121f;
+            --bg-card-hover: #1a1a2e;
+            --bg-input: #0d0d1a;
+            --border: rgba(255, 255, 255, 0.06);
+            --border-active: rgba(138, 43, 226, 0.5);
+            --text: #e0e0e0;
+            --text-dim: #888;
+            --text-bright: #fff;
+            --accent: #8a2be2;
+            --accent-glow: rgba(138, 43, 226, 0.3);
+            --danger: #ff3b5c;
+            --success: #00e676;
+            --warning: #ffab00;
+            --info: #00b8d4;
+            --gold: #ffd700;
+            --radius: 12px;
+            --radius-sm: 8px;
+            --transition: 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+
+        html {
+            font-size: 14px;
+        }
+
+        body {
+            font-family: 'Inter', -apple-system, sans-serif;
+            background: var(--bg-deep);
+            color: var(--text);
+            min-height: 100vh;
+            overflow-x: hidden;
+        }
+
+        /* ===== SCROLLBAR ===== */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+
+        ::-webkit-scrollbar-track {
+            background: transparent;
+        }
+
+        ::-webkit-scrollbar-thumb {
+            background: var(--accent);
+            border-radius: 3px;
+        }
+
+        /* ===== LAYOUT ===== */
+        .app-header {
+            background: linear-gradient(135deg, rgba(138, 43, 226, 0.15), rgba(0, 184, 212, 0.08));
+            border-bottom: 1px solid var(--border);
+            padding: 16px 24px;
+            display: flex;
+            align-items: center;
+            gap: 16px;
+            position: sticky;
+            top: 0;
+            z-index: 100;
+            backdrop-filter: blur(20px);
+        }
+
+        .app-header h1 {
+            font-family: 'Orbitron', sans-serif;
+            font-size: 1.3rem;
+            font-weight: 900;
+            background: linear-gradient(135deg, #8a2be2, #00b8d4);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            letter-spacing: 2px;
+        }
+
+        .app-header .subtitle {
+            font-size: 0.75rem;
+            color: var(--text-dim);
+            letter-spacing: 1px;
+        }
+
+        .header-status {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            font-size: 0.7rem;
+            color: var(--success);
+            background: rgba(0, 230, 118, 0.1);
+            padding: 4px 10px;
+            border-radius: 20px;
+            opacity: 0;
+            transition: opacity 0.5s;
+        }
+        .header-status.show { opacity: 1; }
+
+        .header-actions {
+            margin-left: auto;
+            display: flex;
+            gap: 12px;
+        }
+
+        .btn-group {
+            display: flex;
+            background: rgba(255, 255, 255, 0.05);
+            padding: 3px;
+            border-radius: var(--radius-sm);
+            border: 1px solid var(--border);
+        }
+
+        .btn-group .btn {
+            border: none;
+            padding: 6px 12px;
+            font-size: 0.75rem;
+        }
+
+        .main-container {
+            display: grid;
+            grid-template-columns: 340px 1fr;
+            gap: 0;
+            min-height: calc(100vh - 60px);
+        }
+
+        /* ===== SIDEBAR ===== */
+        .sidebar {
+            background: var(--bg-card);
+            border-right: 1px solid var(--border);
+            overflow-y: auto;
+            max-height: calc(100vh - 60px);
+            position: sticky;
+            top: 60px;
+        }
+
+        .sidebar-section {
+            border-bottom: 1px solid var(--border);
+            padding: 12px;
+        }
+
+        .sidebar-section h3 {
+            font-family: 'Orbitron', sans-serif;
+            font-size: 0.65rem;
+            font-weight: 700;
+            color: var(--accent);
+            letter-spacing: 2px;
+            text-transform: uppercase;
+            margin-bottom: 10px;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .sidebar-section h3::before {
+            content: '';
+            width: 3px;
+            height: 12px;
+            background: var(--accent);
+            border-radius: 2px;
+        }
+
+        /* Group Editor Styles */
+        .group-container {
+            margin-bottom: 24px;
+            border: 1px solid var(--border);
+            border-radius: var(--radius);
+            overflow: hidden;
+            background: rgba(255, 255, 255, 0.02);
+        }
+        .group-header {
+            background: var(--bg-card-hover);
+            padding: 10px 16px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            border-bottom: 1px solid var(--border);
+        }
+        .group-header h4 {
+            font-family: 'Orbitron', sans-serif;
+            font-size: 0.8rem;
+            color: var(--accent);
+        }
+        .group-body {
+            padding: 12px;
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(380px, 1fr));
+            gap: 12px;
+        }
+
+        /* Monster List */
+        .monster-list {
+            display: flex;
+            flex-direction: column;
+            gap: 2px;
+        }
+
+        .monster-item {
+            display: grid;
+            grid-template-columns: 24px 1fr auto;
+            align-items: center;
+            gap: 8px;
+            padding: 6px 8px;
+            border-radius: var(--radius-sm);
+            cursor: pointer;
+            transition: var(--transition);
+            font-size: 0.8rem;
+        }
+
+        .monster-item:hover {
+            background: var(--bg-card-hover);
+        }
+
+        .monster-item.selected {
+            background: rgba(138, 43, 226, 0.15);
+            border: 1px solid var(--border-active);
+        }
+
+        .monster-dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            justify-self: center;
+        }
+
+        .monster-item .hp-badge {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.65rem;
+            padding: 1px 6px;
+            border-radius: 4px;
+            background: rgba(255, 255, 255, 0.05);
+            color: var(--text-dim);
+        }
+
+        /* ===== CONTENT AREA ===== */
+        .content-area {
+            padding: 20px;
+            overflow-y: auto;
+            max-height: calc(100vh - 60px);
+        }
+
+        /* Tab Bar */
+        .tab-bar {
+            display: flex;
+            gap: 2px;
+            background: rgba(255, 255, 255, 0.03);
+            border-radius: var(--radius);
+            padding: 3px;
+            margin-bottom: 20px;
+        }
+
+        .tab-btn {
+            flex: 1;
+            padding: 10px 12px;
+            border: none;
+            background: transparent;
+            color: var(--text-dim);
+            font-family: 'Inter', sans-serif;
+            font-size: 0.75rem;
+            font-weight: 600;
+            border-radius: var(--radius-sm);
+            cursor: pointer;
+            transition: var(--transition);
+            text-align: center;
+            white-space: nowrap;
+        }
+
+        .tab-btn:hover {
+            color: var(--text);
+            background: rgba(255, 255, 255, 0.05);
+        }
+
+        .tab-btn.active {
+            background: var(--accent);
+            color: white;
+            box-shadow: 0 4px 15px var(--accent-glow);
+        }
+
+        .tab-panel {
+            display: none;
+        }
+
+        .tab-panel.active {
+            display: block;
+        }
+
+        /* ===== CARDS ===== */
+        .card {
+            background: var(--bg-card);
+            border: 1px solid var(--border);
+            border-radius: var(--radius);
+            padding: 16px;
+            margin-bottom: 16px;
+            transition: var(--transition);
+        }
+
+        .card:hover {
+            border-color: rgba(138, 43, 226, 0.2);
+        }
+
+        .card-title {
+            font-family: 'Orbitron', sans-serif;
+            font-size: 0.7rem;
+            font-weight: 700;
+            color: var(--text-dim);
+            letter-spacing: 1.5px;
+            text-transform: uppercase;
+            margin-bottom: 14px;
+        }
+
+        /* ===== FORM CONTROLS ===== */
+        .form-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+            gap: 10px;
+        }
+
+        .form-group {
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+        }
+
+        .form-group label {
+            font-size: 0.7rem;
+            color: var(--text-dim);
+            font-weight: 500;
+            letter-spacing: 0.5px;
+        }
+
+        .form-group input,
+        .form-group select {
+            background: var(--bg-input);
+            border: 1px solid var(--border);
+            color: var(--text-bright);
+            padding: 8px 10px;
+            border-radius: var(--radius-sm);
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.85rem;
+            transition: var(--transition);
+            width: 100%;
+        }
+
+        .form-group input:focus,
+        .form-group select:focus {
+            outline: none;
+            border-color: var(--accent);
+            box-shadow: 0 0 0 3px var(--accent-glow);
+        }
+
+        input[type="range"] {
+            -webkit-appearance: none;
+            height: 6px;
+            background: rgba(255, 255, 255, 0.1);
+            border-radius: 3px;
+            border: none;
+            padding: 0;
+        }
+
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            width: 16px;
+            height: 16px;
+            border-radius: 50%;
+            background: var(--accent);
+            cursor: pointer;
+            box-shadow: 0 0 8px var(--accent-glow);
+        }
+
+        /* ===== BUTTONS ===== */
+        .btn {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 8px 16px;
+            border: 1px solid var(--border);
+            border-radius: var(--radius-sm);
+            background: var(--bg-card);
+            color: var(--text);
+            font-family: 'Inter', sans-serif;
+            font-size: 0.8rem;
+            font-weight: 600;
+            cursor: pointer;
+            transition: var(--transition);
+        }
+
+        .btn:hover {
+            background: var(--bg-card-hover);
+            border-color: var(--accent);
+        }
+
+        .btn-primary {
+            background: linear-gradient(135deg, #8a2be2, #6a1fb2);
+            border-color: transparent;
+            color: white;
+        }
+
+        .btn-primary:hover {
+            background: linear-gradient(135deg, #9b3cf3, #7b2cc3);
+            box-shadow: 0 4px 20px var(--accent-glow);
+        }
+
+        .btn-danger {
+            border-color: rgba(255, 59, 92, 0.3);
+            color: var(--danger);
+        }
+
+        .btn-danger:hover {
+            background: rgba(255, 59, 92, 0.1);
+        }
+
+        .btn-success {
+            border-color: rgba(0, 230, 118, 0.3);
+            color: var(--success);
+        }
+
+        .btn-success:hover {
+            background: rgba(0, 230, 118, 0.1);
+        }
+
+        .btn-sm {
+            padding: 5px 10px;
+            font-size: 0.72rem;
+        }
+
+        /* ===== CHART / CANVAS ===== */
+        .chart-container {
+            background: var(--bg-input);
+            border: 1px solid var(--border);
+            border-radius: var(--radius);
+            padding: 12px;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .chart-container canvas {
+            width: 100% !important;
+            height: 100% !important;
+        }
+
+        /* ===== TABLE ===== */
+        .data-table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 0.8rem;
+        }
+
+        .data-table th {
+            text-align: left;
+            padding: 8px 10px;
+            font-family: 'Orbitron', sans-serif;
+            font-size: 0.6rem;
+            font-weight: 700;
+            color: var(--text-dim);
+            letter-spacing: 1px;
+            text-transform: uppercase;
+            border-bottom: 1px solid var(--border);
+            position: sticky;
+            top: 0;
+            background: var(--bg-card);
+            z-index: 1;
+        }
+
+        .data-table td {
+            padding: 6px 10px;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.02);
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.78rem;
+        }
+
+        .data-table tr:hover td {
+            background: rgba(138, 43, 226, 0.05);
+        }
+
+        .data-table .val-good {
+            color: var(--success);
+        }
+
+        .data-table .val-warn {
+            color: var(--warning);
+        }
+
+        .data-table .val-bad {
+            color: var(--danger);
+        }
+
+        /* ===== SIMULATION ===== */
+        .sim-canvas-wrap {
+            position: relative;
+            width: 100%;
+            height: 300px;
+            border-radius: var(--radius);
+            overflow: hidden;
+            border: 1px solid var(--border);
+            background: #080812;
+        }
+
+        .sim-canvas-wrap canvas {
+            width: 100%;
+            height: 100%;
+        }
+
+        .sim-controls {
+            display: flex;
+            gap: 8px;
+            align-items: center;
+            flex-wrap: wrap;
+            margin-bottom: 12px;
+        }
+
+        .sim-stat-bar {
+            display: flex;
+            gap: 16px;
+            padding: 10px 0;
+            flex-wrap: wrap;
+        }
+
+        .sim-stat {
+            display: flex;
+            flex-direction: column;
+            gap: 2px;
+        }
+
+        .sim-stat .label {
+            font-size: 0.6rem;
+            color: var(--text-dim);
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+
+        .sim-stat .value {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 1.1rem;
+            font-weight: 700;
+        }
+
+        /* ===== AUTO-BALANCE ===== */
+        .balance-range-row {
+            display: grid;
+            grid-template-columns: 140px 1fr 60px 60px 80px;
+            gap: 8px;
+            align-items: center;
+            padding: 6px 0;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.02);
+        }
+
+        .balance-range-row .name {
+            font-size: 0.8rem;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .balance-range-row .slider-wrap {
+            position: relative;
+        }
+
+        .balance-range-row input[type="number"] {
+            width: 100%;
+            background: var(--bg-input);
+            border: 1px solid var(--border);
+            color: var(--text-bright);
+            padding: 4px 6px;
+            border-radius: 4px;
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.75rem;
+            text-align: center;
+        }
+
+        .balance-result-badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            padding: 2px 8px;
+            border-radius: 12px;
+            font-size: 0.7rem;
+            font-weight: 600;
+        }
+
+        .badge-ok {
+            background: rgba(0, 230, 118, 0.1);
+            color: var(--success);
+        }
+
+        .badge-warn {
+            background: rgba(255, 171, 0, 0.1);
+            color: var(--warning);
+        }
+
+        .badge-bad {
+            background: rgba(255, 59, 92, 0.1);
+            color: var(--danger);
+        }
+
+        /* ===== LEGEND ===== */
+        .legend-row {
+            display: flex;
+            gap: 16px;
+            padding: 6px 0;
+            flex-wrap: wrap;
+        }
+
+        .legend-item {
+            display: flex;
+            align-items: center;
+            gap: 4px;
+            font-size: 0.72rem;
+            color: var(--text-dim);
+        }
+
+        .legend-swatch {
+            width: 12px;
+            height: 3px;
+            border-radius: 2px;
+        }
+
+        /* ===== WAVE EDITOR ===== */
+        .we-grid-wrap {
+            overflow: auto;
+            max-height: 600px;
+            border: 1px solid var(--border);
+            border-radius: var(--radius);
+            background: var(--bg-input);
+        }
+
+        .we-grid {
+            border-collapse: separate;
+            border-spacing: 0;
+            font-size: 0.72rem;
+            min-width: 100%;
+        }
+
+        .we-grid th {
+            position: sticky;
+            top: 0;
+            z-index: 10;
+            background: #16162a;
+            padding: 4px 3px;
+            font-family: 'Inter', sans-serif;
+            font-weight: 600;
+            font-size: 0.6rem;
+            color: var(--text-dim);
+            text-align: center;
+            border-bottom: 2px solid var(--accent);
+            white-space: nowrap;
+            min-width: 48px;
+        }
+
+        .we-grid th.we-th-wave {
+            position: sticky;
+            left: 0;
+            z-index: 20;
+            min-width: 60px;
+            background: #16162a;
+        }
+
+        .we-grid th .we-dot {
+            display: inline-block;
+            width: 6px;
+            height: 6px;
+            border-radius: 50%;
+            margin-right: 2px;
+            vertical-align: middle;
+        }
+
+        .we-grid td {
+            padding: 2px;
+            text-align: center;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.02);
+            border-right: 1px solid rgba(255, 255, 255, 0.02);
+        }
+
+        .we-grid td.we-td-wave {
+            position: sticky;
+            left: 0;
+            z-index: 5;
+            background: #12121f;
+            font-family: 'Orbitron', sans-serif;
+            font-weight: 700;
+            font-size: 0.7rem;
+            color: var(--info);
+            text-align: center;
+            min-width: 60px;
+            border-right: 2px solid rgba(138, 43, 226, 0.3);
+        }
+
+        .we-grid td.we-td-interval {
+            position: sticky;
+            left: 60px;
+            z-index: 5;
+            background: #12121f;
+            min-width: 58px;
+            border-right: 2px solid rgba(138, 43, 226, 0.2);
+        }
+
+        .we-grid td.we-td-total {
+            position: sticky;
+            right: 0;
+            z-index: 5;
+            background: #12121f;
+            min-width: 60px;
+            font-weight: 700;
+            border-left: 2px solid rgba(138, 43, 226, 0.2);
+        }
+
+        .we-grid th.we-th-interval {
+            position: sticky;
+            left: 60px;
+            z-index: 20;
+            background: #16162a;
+            min-width: 58px;
+        }
+
+        .we-grid th.we-th-total {
+            position: sticky;
+            right: 0;
+            z-index: 20;
+            background: #16162a;
+            min-width: 60px;
+        }
+
+        .we-pct-input {
+            width: 42px;
+            background: transparent;
+            border: 1px solid transparent;
+            color: var(--text);
+            padding: 3px 2px;
+            border-radius: 3px;
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.72rem;
+            text-align: center;
+            transition: var(--transition);
+        }
+
+        .we-pct-input:hover {
+            border-color: rgba(255, 255, 255, 0.1);
+        }
+
+        .we-pct-input:focus {
+            outline: none;
+            border-color: var(--accent);
+            background: rgba(138, 43, 226, 0.1);
+        }
+
+        .we-pct-input.has-value {
+            color: var(--text-bright);
+            background: rgba(138, 43, 226, 0.08);
+        }
+
+        .we-interval-input {
+            width: 48px;
+            background: rgba(0, 184, 212, 0.08);
+            border: 1px solid rgba(0, 184, 212, 0.2);
+            color: var(--info);
+            padding: 3px 2px;
+            border-radius: 3px;
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.72rem;
+            text-align: center;
+        }
+
+        .we-interval-input:focus {
+            outline: none;
+            border-color: var(--info);
+        }
+
+        .we-row-actions {
+            display: flex;
+            gap: 2px;
+            justify-content: center;
+        }
+
+        .we-row-btn {
+            background: transparent;
+            border: 1px solid transparent;
+            color: var(--text-dim);
+            cursor: pointer;
+            padding: 2px 4px;
+            border-radius: 3px;
+            font-size: 0.65rem;
+            transition: var(--transition);
+        }
+
+        .we-row-btn:hover {
+            background: rgba(255, 255, 255, 0.08);
+            color: var(--text-bright);
+        }
+
+        .we-row-btn.del:hover { background: var(--danger); border-color: var(--danger); }
+        .we-row-btn.reward { color: #ffd700; border-color: rgba(255,215,0,0.3); }
+        .we-row-btn.reward:hover { background: rgba(255,215,0,0.2); border-color: #ffd700; }
+
+        /* REWARD MODAL */
+        .modal-overlay {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0,0,0,0.85); backdrop-filter: blur(8px);
+            display: none; align-items: center; justify-content: center; z-index: 2000;
+        }
+        .modal-overlay.active { display: flex; }
+        .modal-card {
+            background: var(--card-bg); border: 1px solid var(--border);
+            border-radius: 16px; width: 90%; max-width: 600px; max-height: 85vh;
+            overflow-y: auto; padding: 24px; box-shadow: 0 20px 50px rgba(0,0,0,0.5);
+        }
+        .modal-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; border-bottom: 1px solid var(--border); padding-bottom: 15px; }
+        .modal-title { font-size: 1.2rem; font-weight: 700; color: var(--primary); }
+        .modal-close { background: none; border: none; color: var(--text-dim); cursor: pointer; font-size: 1.5rem; }
+        .modal-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 24px; }
+        .reward-section-title { font-size: 0.85rem; font-weight: 700; color: var(--text-dim); text-transform: uppercase; margin: 16px 0 10px; border-left: 3px solid var(--primary); padding-left: 8px; }
+
+        .we-composition-bar {
+            height: 16px;
+            border-radius: 3px;
+            overflow: hidden;
+            display: flex;
+            background: rgba(255, 255, 255, 0.03);
+        }
+
+        .we-composition-bar .segment {
+            height: 100%;
+            transition: width 0.3s;
+            position: relative;
+        }
+
+        .we-composition-bar .segment:hover {
+            filter: brightness(1.3);
+        }
+
+        /* Boss wave row highlight */
+        .we-grid tr.boss-row td {
+            background: rgba(255, 59, 92, 0.05) !important;
+        }
+
+        .we-grid tr.boss-row td.we-td-wave {
+            color: var(--danger);
+        }
+
+        /* ===== TOAST ===== */
+        .toast {
+            position: fixed;
+            bottom: 24px;
+            right: 24px;
+            background: var(--bg-card);
+            border: 1px solid var(--accent);
+            border-radius: var(--radius);
+            padding: 12px 20px;
+            color: var(--text-bright);
+            font-size: 0.85rem;
+            z-index: 9999;
+            opacity: 0;
+            transform: translateY(10px);
+            transition: 0.3s;
+            pointer-events: none;
+            box-shadow: 0 8px 30px rgba(0, 0, 0, 0.4);
+        }
+
+        .toast.show {
+            opacity: 1;
+            transform: translateY(0);
+            pointer-events: auto;
+        }
+
+        /* ===== ANIMATIONS ===== */
+        @keyframes fadeIn {
+            from {
+                opacity: 0;
+                transform: translateY(8px);
+            }
+
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+
+        .animate-in {
+            animation: fadeIn 0.3s ease-out;
+        }
+
+        /* ===== RESPONSIVE ===== */
+        @media (max-width: 900px) {
+            .main-container {
+                grid-template-columns: 1fr;
+            }
+
+            .sidebar {
+                max-height: 300px;
+                position: relative;
+                top: 0;
+            }
+        }
+    </style>
+</head>
+
+<body>
+
+    <!-- ===== HEADER ===== -->
+    <header class="app-header">
+        <div>
+            <h1>⚔️ BALANCE LAB</h1>
+            <div class="subtitle">Nodebuster Monster Balancing Suite</div>
+        </div>
+        <div class="header-status" id="header-status">✨ 자동 저장됨</div>
+        <div class="header-actions">
+            <div class="btn-group">
+                <button class="btn btn-sm" onclick="exportToJSCode()" title="01_script.js에 붙여넣을 코드 생성">📋 코드 내보내기</button>
+                <button class="btn btn-sm" onclick="exportToJSON()" title="JSON 파일로 백업">💾 JSON 저장</button>
+                <button class="btn btn-sm" onclick="document.getElementById('import-file').click()" title="JSON 백업 불러오기">📂 불러오기</button>
+            </div>
+            <button class="btn btn-sm btn-danger" onclick="weResetAll()">🔄 초기화</button>
+        </div>
+    </header>
+
+    <!-- ===== MAIN ===== -->
+    <div class="main-container">
+
+        <!-- SIDEBAR -->
+        <aside class="sidebar">
+            <div class="sidebar-section">
+                <h3>몬스터 목록</h3>
+                <div class="monster-list" id="monster-list"></div>
+            </div>
+            <div class="sidebar-section">
+                <h3>퀵 필터</h3>
+                <div style="display:flex;gap:4px;flex-wrap:wrap;">
+                    <button class="btn btn-sm" onclick="filterMonsters('all')">전체</button>
+                    <button class="btn btn-sm" onclick="filterMonsters('basic')">기본</button>
+                    <button class="btn btn-sm" onclick="filterMonsters('special')">특수</button>
+                    <button class="btn btn-sm" onclick="filterMonsters('boss')">보스급</button>
+                </div>
+            </div>
+            <div class="sidebar-section">
+                <h3>밸런스 요약</h3>
+                <div id="balance-summary" style="font-size:0.78rem; display:flex; flex-direction:column; gap:6px;">
+                </div>
+            </div>
+        </aside>
+
+        <!-- CONTENT -->
+        <main class="content-area">
+            <!-- Tab Bar -->
+            <div class="tab-bar">
+                <button class="tab-btn active" data-tab="editor" onclick="switchTab('editor',this)">📝 스탯 에디터</button>
+                <button class="tab-btn" data-tab="waveeditor" onclick="switchTab('waveeditor',this)">🌊 웨이브 에디터</button>
+                <button class="tab-btn" data-tab="simulator" onclick="switchTab('simulator',this)">🎮 시뮬레이터</button>
+                <button class="tab-btn" data-tab="autobalance" onclick="switchTab('autobalance',this)">⚖️ 자동
+                    밸런스</button>
+                <button class="tab-btn" data-tab="analysis" onclick="switchTab('analysis',this)">📊 분석</button>
+                <button class="tab-btn" data-tab="boxbalance" onclick="switchTab('boxbalance',this)">📦 박스 밸런스</button>
+            </div>
+
+            <!-- TAB 1: STAT EDITOR -->
+            <div class="tab-panel active" id="tab-editor">
+                <div class="card animate-in" id="editor-card">
+                    <div class="card-title" id="editor-title">몬스터를 선택하세요</div>
+                    <div id="editor-content">
+                        <p style="color:var(--text-dim); font-size:0.85rem;">왼쪽 목록에서 몬스터를 클릭하면 스탯을 편집할 수 있습니다.</p>
+                    </div>
+                </div>
+
+                <div class="card">
+                    <div class="card-title">전체 몬스터 스탯 비교</div>
+                    <div style="overflow-x:auto; max-height: 400px; overflow-y:auto;">
+                        <table class="data-table" id="all-stats-table">
+                            <thead>
+                                <tr>
+                                    <th>타입</th>
+                                    <th>HP</th>
+                                    <th>Max HP</th>
+                                    <th>반지름</th>
+                                    <th>속도 배율</th>
+                                    <th>EHP Score</th>
+                                    <th>위협도</th>
+                                </tr>
+                            </thead>
+                            <tbody id="all-stats-body"></tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <div class="card">
+                    <div class="card-title">웨이브별 구성 (읽기 전용 — 편집은 웨이브 에디터 탭)</div>
+                    <div style="overflow-x:auto; max-height: 350px; overflow-y:auto;">
+                        <table class="data-table" id="wave-table">
+                            <thead>
+                                <tr id="wave-table-header"></tr>
+                            </thead>
+                            <tbody id="wave-table-body"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <!-- TAB 2: WAVE EDITOR -->
+            <div class="tab-panel" id="tab-waveeditor">
+                <div class="card animate-in">
+                    <div class="card-title">🌊 웨이브별 몬스터 구성 에디터</div>
+                    <p style="font-size:0.78rem; color:var(--text-dim); margin-bottom:12px;">
+                        각 웨이브에 등장할 몬스터 종류와 확률(%)을 직접 지정합니다. 합계가 100%가 아니면 자동 정규화됩니다.
+                    </p>
+                    <div style="display:flex; gap:6px; margin-bottom:12px; flex-wrap:wrap;">
+                        <button class="btn btn-sm btn-primary" onclick="weAddWave()">➕ 웨이브 추가</button>
+                        <button class="btn btn-sm btn-success" onclick="weNormalizeAll()">📐 전체 정규화 (100%)</button>
+                        <button class="btn btn-sm btn-danger" onclick="weResetAll()">↩ 초기값 복원</button>
+                        <button class="btn btn-sm" onclick="weAutoFill()">🤖 자동 채우기 (빈 웨이브)</button>
+                    </div>
+
+                    <div class="we-grid-wrap" id="we-grid-wrap">
+                        <table class="we-grid" id="we-grid"></table>
+                    </div>
+                </div>
+
+                <!-- Composition Stacked Bar -->
+                <div class="card">
+                    <div class="card-title">웨이브별 몬스터 구성 비율 (시각화)</div>
+                    <div id="we-composition-bars" style="display:flex; flex-direction:column; gap:4px;"></div>
+                    <div id="we-legend" style="display:flex; flex-wrap:wrap; gap:8px; margin-top:10px;"></div>
+                </div>
+
+                <!-- Composition Area Chart -->
+                <div class="card">
+                    <div class="card-title">구성 비율 영역 차트 (Wave 1~최대)</div>
+                    <div class="chart-container" style="height:280px;">
+                        <canvas id="composition-area-chart"></canvas>
+                    </div>
+                </div>
+            </div>
+
+            <!-- TAB 3: SIMULATOR -->
+            <div class="tab-panel" id="tab-simulator">
+                <div class="card animate-in">
+                    <div class="card-title">웨이브 전투 시뮬레이션</div>
+                    <div class="sim-controls">
+                        <div class="form-group" style="width:120px;">
+                            <label>시뮬 웨이브</label>
+                            <input type="number" id="sim-wave" value="1" min="1" max="50">
+                        </div>
+                        <div class="form-group" style="width:120px;">
+                            <label>플레이어 DPS</label>
+                            <input type="number" id="sim-dps" value="1" min="0.1" step="0.1">
+                        </div>
+                        <div class="form-group" style="width:120px;">
+                            <label>시뮬 시간 (초)</label>
+                            <input type="number" id="sim-duration" value="60" min="10" max="300">
+                        </div>
+                        <button class="btn btn-primary" onclick="runSimulation()">▶ 시뮬 시작</button>
+                        <button class="btn" onclick="stopSimulation()">⏹ 정지</button>
+                    </div>
+
+                    <div class="sim-canvas-wrap"><canvas id="sim-canvas"></canvas></div>
+
+                    <div class="sim-stat-bar" id="sim-stats">
+                        <div class="sim-stat"><span class="label">처리된 적</span><span class="value" id="sim-killed"
+                                style="color:var(--success);">0</span></div>
+                        <div class="sim-stat"><span class="label">돌파한 적</span><span class="value" id="sim-leaked"
+                                style="color:var(--danger);">0</span></div>
+                        <div class="sim-stat"><span class="label">경과 시간</span><span class="value"
+                                id="sim-time">0.0s</span></div>
+                        <div class="sim-stat"><span class="label">동시 최대</span><span class="value" id="sim-peak"
+                                style="color:var(--warning);">0</span></div>
+                        <div class="sim-stat"><span class="label">생존 판정</span><span class="value" id="sim-verdict"
+                                style="color:var(--info);">—</span></div>
+                    </div>
+                </div>
+
+                <div class="card">
+                    <div class="card-title">일괄 웨이브 시뮬레이션 (Wave 1~20)</div>
+                    <div style="display:flex; gap:8px; align-items:flex-end; margin-bottom:12px;">
+                        <div class="form-group" style="width:140px;">
+                            <label>플레이어 DPS</label>
+                            <input type="number" id="batch-dps" value="1" min="0.1" step="0.1">
+                        </div>
+                        <button class="btn btn-primary btn-sm" onclick="runBatchSim()">🔄 일괄 시뮬</button>
+                    </div>
+                    <div class="chart-container" style="height:280px;">
+                        <canvas id="batch-chart"></canvas>
+                    </div>
+                    <div class="legend-row">
+                        <div class="legend-item"><span class="legend-swatch" style="background:#00e676;"></span> 클리어 가능
+                        </div>
+                        <div class="legend-item"><span class="legend-swatch" style="background:#ffab00;"></span> 위험
+                            (5~10 돌파)</div>
+                        <div class="legend-item"><span class="legend-swatch" style="background:#ff3b5c;"></span> 실패 (10+
+                            돌파)</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- TAB 4: AUTO BALANCE -->
+            <div class="tab-panel" id="tab-autobalance">
+                <div class="card animate-in">
+                    <div class="card-title">자동 밸런싱 설정</div>
+                    <p style="font-size:0.8rem; color:var(--text-dim); margin-bottom:14px;">
+                        각 몬스터의 <strong>목표 범위</strong>를 설정하면, EHP(Effective HP = maxHp × (1 + radius/50))와 위협 지표가 목표 범위
+                        안에 들어오도록 자동 조정합니다.
+                    </p>
+
+                    <div style="display:flex; gap:8px; margin-bottom:16px;">
+                        <button class="btn btn-primary" onclick="runAutoBalance()">⚖️ 자동 밸런스 실행</button>
+                        <button class="btn btn-danger btn-sm" onclick="resetToDefaults()">↩ 초기값 복원</button>
+                    </div>
+
+                    <div style="margin-bottom:10px; display:flex; gap:8px; flex-wrap:wrap;">
+                        <div class="form-group" style="width:160px;">
+                            <label>대상 웨이브 범위 (시작)</label>
+                            <input type="number" id="ab-wave-start" value="1" min="1" max="50">
+                        </div>
+                        <div class="form-group" style="width:160px;">
+                            <label>대상 웨이브 범위 (끝)</label>
+                            <input type="number" id="ab-wave-end" value="20" min="1" max="50">
+                        </div>
+                        <div class="form-group" style="width:180px;">
+                            <label>난이도 곡선 프리셋</label>
+                            <select id="ab-preset" onchange="applyPreset()">
+                                <option value="linear">선형 (Linear)</option>
+                                <option value="exponential" selected>지수형 (Exponential)</option>
+                                <option value="scurve">S-커브 (S-curve)</option>
+                                <option value="custom">커스텀</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div style="border-top:1px solid var(--border); padding-top:10px;">
+                        <div class="balance-range-row"
+                            style="font-weight:600; font-size:0.7rem; color:var(--text-dim);">
+                            <span>몬스터</span><span>EHP 바</span>
+                            <span style="text-align:center;">최소</span><span style="text-align:center;">최대</span>
+                            <span style="text-align:center;">결과</span>
+                        </div>
+                        <div id="autobalance-rows"></div>
+                    </div>
+                </div>
+
+                <div class="card">
+                    <div class="card-title">밸런싱 결과 로그</div>
+                    <div id="balance-log"
+                        style="max-height:300px; overflow-y:auto; font-family:'JetBrains Mono',monospace; font-size:0.75rem; color:var(--text-dim); white-space:pre-wrap;">
+                        자동 밸런스를 실행하면 여기에 로그가 표시됩니다...
+                    </div>
+                </div>
+            </div>
+
+            <!-- TAB 5: ANALYSIS -->
+            <div class="tab-panel" id="tab-analysis">
+                <div style="display:grid; grid-template-columns: 1fr 1fr; gap:16px;">
+                    <div class="card animate-in">
+                        <div class="card-title">EHP 분포도</div>
+                        <div class="chart-container" style="height:280px;">
+                            <canvas id="ehp-chart"></canvas>
+                        </div>
+                    </div>
+                    <div class="card animate-in">
+                        <div class="card-title">웨이브 난이도 곡선</div>
+                        <div class="chart-container" style="height:280px;">
+                            <canvas id="difficulty-chart"></canvas>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="card">
+                    <div class="card-title">밸런스 히트맵 — 웨이브 × 몬스터</div>
+                    <div class="chart-container" style="height:320px;">
+                        <canvas id="heatmap-chart"></canvas>
+                    </div>
+                </div>
+
+                <div class="card">
+                    <div class="card-title">요구 DPS 곡선 (Wave 1~20)</div>
+                    <div class="chart-container" style="height:240px;">
+                        <canvas id="dps-curve-chart"></canvas>
+                    </div>
+                    <div class="legend-row">
+                        <div class="legend-item"><span class="legend-swatch" style="background:#8a2be2;"></span> 요구 DPS
+                        </div>
+                        <div class="legend-item"><span class="legend-swatch" style="background:#00b8d4;"></span> 평균
+                            EHP/초</div>
+                        <div class="legend-item"><span class="legend-swatch"
+                                style="background:#ffd700; width:6px; height:6px; border-radius:50%;"></span> 보스 웨이브
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- TAB 6: BOX BALANCE -->
+            <div class="tab-panel" id="tab-boxbalance">
+                <div class="card animate-in">
+                    <div class="card-title">📦 특수 박스 웨이브별 밸런스 설정</div>
+                    <p style="font-size:0.8rem; color:var(--text-dim); margin-bottom:14px;">
+                        박스의 <strong>스폰 주기</strong>, <strong>확률</strong>, <strong>보상 배율</strong>을 웨이브별로 다르게 설정할 수 있습니다.
+                    </p>
+
+                    <div id="box-wave-manager">
+                        <!-- Default Settings -->
+                        <div class="card" style="background:rgba(255,255,255,0.03); border:1px solid var(--border);">
+                            <div
+                                style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+                                <span style="font-weight:700; color:var(--accent);">DEFAULT (Base Settings)</span>
+                            </div>
+                            <div
+                                style="display:grid; grid-template-columns: repeat(3, 1fr); gap:12px; margin-bottom:15px;">
+                                <div class="form-group">
+                                    <label>기본 주기 (ms)</label>
+                                    <input type="number" value="30000"
+                                        onchange="updateBoxDefault('spawnInterval', this.value)">
+                                </div>
+                                <div class="form-group">
+                                    <label>기본 확률 (0~1)</label>
+                                    <input type="number" value="1.0" step="0.1"
+                                        onchange="updateBoxDefault('spawnChance', this.value)">
+                                </div>
+                                <div class="form-group">
+                                    <label>기본 보상 배율 (x)</label>
+                                    <input type="number" value="1.0" step="0.1"
+                                        onchange="updateBoxDefault('rewardMultiplier', this.value)">
+                                </div>
+                            </div>
+                            <div id="box-weights-default"
+                                style="display:grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap:8px;">
+                                <!-- Weights by JS -->
+                            </div>
+                        </div>
+
+                        <div style="margin:20px 0; display:flex; gap:10px; align-items:center;">
+                            <h4 style="margin:0; font-size:0.9rem;">Wave Overrides</h4>
+                            <button class="btn btn-sm btn-primary" onclick="addBoxWaveOverride()">+ 웨이브 오버라이드
+                                추가</button>
+                        </div>
+
+                        <div id="box-overrides-list" style="display:flex; flex-direction:column; gap:15px;">
+                            <!-- Overrides by JS -->
+                        </div>
+</div>
+                        <div class="card-title">선택된 설정의 출현 확률 시각화</div>
+                        <div id="box-distribution-bar" class="we-composition-bar" style="height:30px; margin-bottom:10px;">
+                        </div>
+                        <div id="box-distribution-legend"
+                            style="display:flex; flex-wrap:wrap; gap:12px; font-size:0.75rem;"></div>
+                    </div>
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <!-- TOAST -->
+    <div class="toast" id="toast"></div>
+    <!-- REWARDS MODAL -->
+    <div class="modal-overlay" id="rewards-modal">
+        <div class="modal-card">
+            <div class="modal-header">
+                <div class="modal-title" id="reward-modal-title">웨이브 보상 설정</div>
+                <button class="modal-close" onclick="closeRewardsModal()">&times;</button>
+            </div>
+            <div id="reward-modal-content">
+                <!-- Content by JS -->
+            </div>
+            <div style="margin-top:20px; text-align:right;">
+                <button class="btn btn-primary" onclick="closeRewardsModal()">확인</button>
+            </div>
+        </div>
+    </div>
+
+    <input type="file" id="import-file" accept=".json" style="display:none" onchange="handleImport(event)">
+
+    <script>
+        // ====================================================================
+        //  DATA
+        // ====================================================================
+
+        const DEFAULT_MONSTER_STATS = {
+            'red_t1': { hp: 1, maxHp: 1, radius: 35, speedMult: 1.0, color: 'rgba(255, 0, 60, 0.2)', outlineColor: '#ff003c', category: 'basic', name: 'Red T1' },
+            'red_t2': { hp: 2, maxHp: 2, radius: 38, speedMult: 0.9, color: 'rgba(255, 0, 60, 0.2)', outlineColor: '#ff003c', category: 'basic', name: 'Red T2' },
+            'red_t3': { hp: 3, maxHp: 3, radius: 42, speedMult: 0.8, color: 'rgba(255, 0, 60, 0.2)', outlineColor: '#ff003c', category: 'basic', name: 'Red T3' },
+            'red_t4': { hp: 4, maxHp: 4, radius: 46, speedMult: 0.7, color: 'rgba(255, 0, 60, 0.2)', outlineColor: '#ff003c', category: 'basic', name: 'Red T4' },
+            'blue_t1': { hp: 1, maxHp: 1, radius: 32, speedMult: 1.6, color: 'rgba(0, 191, 255, 0.2)', outlineColor: '#00bfff', category: 'basic', name: 'Swift Node' },
+            'green_t1': { hp: 2, maxHp: 2, radius: 40, speedMult: 0.8, color: 'rgba(50, 205, 50, 0.2)', outlineColor: '#32cd32', category: 'basic', name: 'Vital Node' },
+            'yellow_t1': { hp: 1, maxHp: 1, radius: 32, speedMult: 1.1, color: 'rgba(255, 215, 0, 0.2)', outlineColor: '#ffd700', category: 'basic', name: 'Shock Node' },
+            'purple_t1': { hp: 1, maxHp: 1, radius: 35, speedMult: 0.9, color: 'rgba(138, 43, 226, 0.2)', outlineColor: '#8a2be2', category: 'basic', name: 'Buffer Node' },
+            'orange_t1': { hp: 1, maxHp: 1, radius: 33, speedMult: 0.7, color: 'rgba(255, 140, 0, 0.2)', outlineColor: '#ff8c00', category: 'basic', name: 'Volatile Node' },
+            'splitter': { hp: 1, maxHp: 3, radius: 60, speedMult: 0.6, color: '#00cc88', category: 'special', name: '스플리터' },
+            'blinker': { hp: 1, maxHp: 1, radius: 25, speedMult: 1.2, color: '#00aaff', category: 'special', name: '블링커' },
+            'tanker': { hp: 1, maxHp: 5, radius: 45, speedMult: 0.5, color: '#888888', category: 'special', name: '탱커' },
+            'summoner': { hp: 1, maxHp: 4, radius: 40, speedMult: 0.7, color: '#aa00ff', category: 'special', name: '소환사' },
+            'ghost_summoner': { hp: 20, maxHp: 20, radius: 50, speedMult: 0.45, color: '#6600cc', category: 'boss', name: '고스트 마스터' },
+            'shadow_ghost': { hp: 1, maxHp: 1, radius: 18, speedMult: 250, color: '#bb88ff', category: 'special', name: '섀도우 고스트' },
+            'zigzagger': { hp: 1, maxHp: 2, radius: 30, speedMult: 1.1, color: '#ffaa00', category: 'special', name: '지그재그' },
+            'parasite': { hp: 1, maxHp: 1, radius: 20, speedMult: 1.3, color: '#33ff33', category: 'special', name: '기생충' },
+            'phantom': { hp: 1, maxHp: 2, radius: 30, speedMult: 1.2, color: '#aaaaff', category: 'special', name: '팬텀' },
+            'magnetizer': { hp: 1, maxHp: 8, radius: 50, speedMult: 0.4, color: '#ff00ff', category: 'special', name: '마그네틱' },
+            'bomber': { hp: 1, maxHp: 2, radius: 28, speedMult: 0.2, color: '#ff6600', category: 'special', name: '봄버' },
+            'chameleon': { hp: 1, maxHp: 3, radius: 25, speedMult: 1.0, color: '#668866', category: 'special', name: '카멜레온' },
+            'anchor': { hp: 1, maxHp: 10, radius: 35, speedMult: 0, color: '#cccccc', category: 'special', name: '앵커' },
+            'incubator': { hp: 1, maxHp: 1, radius: 40, speedMult: 0.3, color: '#ff9944', category: 'special', name: '인큐베이터' },
+            'little_splitter': { hp: 1, maxHp: 1, radius: 25, speedMult: 1.3, color: '#00ffaa', category: 'special', name: '작은 조각' },
+            'golden_goblin': { hp: 1, maxHp: 1, radius: 7.5, speedMult: 250, color: '#ffd700', category: 'special', name: '황금 고블린' },
+            'scavenger': { hp: 1, maxHp: 2, radius: 22, speedMult: 0.42, color: '#996633', category: 'special', name: '스캐빈저' },
+            'chrono_stalker': { hp: 12, maxHp: 12, radius: 25, speedMult: 0.8, color: '#c20059', outlineColor: '#ff0066', category: 'special', name: '크로노 스토커' },
+            'titan_guard': { hp: 25, maxHp: 25, radius: 65, speedMult: 0.45, color: '#556677', outlineColor: '#00ffff', category: 'special', name: '티탄 가드' },
+            'void_legion': { hp: 18, maxHp: 18, radius: 40, speedMult: 0.6, color: '#330088', outlineColor: '#b388ff', category: 'special', name: '보이드 리전' },
+            'mirror_glass': { hp: 15, maxHp: 15, radius: 35, speedMult: 0.7, color: '#99ddff', outlineColor: '#ffffff', category: 'special', name: '미러 글래스' },
+            'nebula_weaver': { hp: 14, maxHp: 14, radius: 30, speedMult: 0.9, color: '#aa77cc', outlineColor: '#e0b0ff', category: 'special', name: '네뷸라 위버' },
+            'pulse_reactor': { hp: 10, maxHp: 10, radius: 32, speedMult: 1.1, color: '#ffcc00', outlineColor: '#ffffff', category: 'special', name: '펄스 리액터' },
+            'gravity_anchor': { hp: 22, maxHp: 22, radius: 50, speedMult: 0.5, color: '#111111', outlineColor: '#777777', category: 'special', name: '그래비티 앵커' },
+            'phase_shifter': { hp: 12, maxHp: 12, radius: 28, speedMult: 1.2, color: '#44ffff', outlineColor: '#ffffff', category: 'special', name: '페이즈 쉬프터' },
+            'overclocker': { hp: 16, maxHp: 16, radius: 30, speedMult: 0.75, color: '#dd3300', outlineColor: '#ffaa00', category: 'special', name: '오버클러커' },
+            'obsidian_goliath': { hp: 30, maxHp: 30, radius: 55, speedMult: 0.35, color: '#222222', outlineColor: '#ff4400', category: 'boss', name: '옵시디언 골렘' },
+            'box': { hp: 3, maxHp: 3, radius: 35, speedMult: 0, color: '#ffcc00', category: 'special', name: '보급 상자' },
+            'mineral_node': { hp: 1, maxHp: 5000, radius: 60, speedMult: 0, color: '#ffd700', category: 'boss', name: '광맥' }
+        };
+
+        const SPAWNABLE_MONSTERS = [
+            'red_t1', 'red_t2', 'red_t3', 'red_t4', 'blue_t1', 'green_t1', 'yellow_t1', 'purple_t1', 'orange_t1',
+            'splitter', 'blinker', 'tanker', 'summoner', 'ghost_summoner', 'shadow_ghost', 'zigzagger', 
+            'parasite', 'phantom', 'magnetizer', 'bomber', 'chameleon', 'anchor', 'incubator', 
+            'little_splitter', 'golden_goblin', 'scavenger', 'chrono_stalker', 'titan_guard', 
+            'void_legion', 'mirror_glass', 'nebula_weaver', 'pulse_reactor', 'gravity_anchor', 
+            'phase_shifter', 'overclocker', 'obsidian_goliath'
+        ];
+
+        const DEFAULT_WAVE_DATA = [
+            { wave: 1, interval: 5.0, isBoss: false, monsters: { red_t1: 100 }, rewards: { goblinGold: 1, goblinXP: 70, boxChance: 1.0, boxInterval: 1.0, boxWeights: {} } },
+            { wave: 2, interval: 3.0, isBoss: false, monsters: { red_t1: 70, tanker: 30 }, rewards: { goblinGold: 1, goblinXP: 90, boxChance: 1.0, boxInterval: 1.0, boxWeights: {} } },
+            { wave: 3, interval: 3.0, isBoss: false, monsters: { red_t1: 60, tanker: 30, golden_goblin: 2, bomber: 8 }, rewards: { goblinGold: 1, goblinXP: 110, boxChance: 1.0, boxInterval: 1.0, boxWeights: {} } },
+            { wave: 4, interval: 3.0, isBoss: false, monsters: { red_t1: 45, red_t2: 20, tanker: 30, golden_goblin: 5 }, rewards: { goblinGold: 1, goblinXP: 130, boxChance: 1.0, boxInterval: 1.0, boxWeights: {} } },
+            { wave: 5, interval: 3.0, isBoss: false, monsters: { red_t1: 30, red_t2: 40, tanker: 20, golden_goblin: 10 }, rewards: { goblinGold: 2, goblinXP: 150, boxChance: 1.0, boxInterval: 1.0, boxWeights: {} } },
+{ wave: 6, interval: 2.8, isBoss: false, monsters: { red_t2: 35, red_t3: 20, tanker: 15, blinker: 10, zigzagger: 10, golden_goblin: 10 }, rewards: { goblinGold: 2, goblinXP: 170, boxChance: 1.0, boxInterval: 1.0, boxWeights: {} } },
+            { wave: 7, interval: 2.4, isBoss: false, monsters: { red_t2: 20, red_t3: 30, tanker: 10, splitter: 10, phantom: 10, golden_goblin: 20 }, rewards: { goblinGold: 2, goblinXP: 190, boxChance: 1.0, boxInterval: 1.0, boxWeights: {} } },
+            { wave: 8, interval: 2.0, isBoss: false, monsters: { red_t2: 10, red_t3: 40, tanker: 10, summoner: 10, chameleon: 10, magnetizer: 10, golden_goblin: 10 }, rewards: { goblinGold: 3, goblinXP: 210, boxChance: 1.1, boxInterval: 0.9, boxWeights: {} } },
+            { wave: 9, interval: 1.7, isBoss: false, monsters: { red_t3: 45, red_t4: 15, tanker: 20, bomber: 5, scavenger: 5, golden_goblin: 10 }, rewards: { goblinGold: 3, goblinXP: 230, boxChance: 1.1, boxInterval: 0.9, boxWeights: {} } },
+            { wave: 10, interval: 1.4, isBoss: true, monsters: { red_t3: 30, red_t4: 20, tanker: 20, golden_goblin: 30 }, rewards: { goblinGold: 5, goblinXP: 300, boxChance: 1.2, boxInterval: 0.8, boxWeights: {} } },
+            { wave: 15, interval: 1.0, isBoss: false, monsters: { red_t4: 40, tanker: 20, ghost_summoner: 10, golden_goblin: 30 }, rewards: { goblinGold: 10, goblinXP: 500, boxChance: 1.5, boxInterval: 0.7, boxWeights: {} } },
+            { wave: 20, interval: 0.8, isBoss: false, monsters: { red_t4: 50, tanker: 20, scavenger: 10, golden_goblin: 20 }, rewards: { goblinGold: 20, goblinXP: 1000, boxChance: 2.0, boxInterval: 0.5, boxWeights: {} } },
+        ];
+
+        // Current Live Data
+        let monsterStats = {};
+        let waveData = [];
+        let boxConfig = {};
+        let weCopiedWave = null;
+
+        function loadFromStorage() {
+            try {
+                const savedMonsters = localStorage.getItem('bt_monsters');
+                const savedWaves = localStorage.getItem('bt_waves');
+                const savedBox = localStorage.getItem('bt_box');
+
+                if (savedMonsters) {
+                    monsterStats = JSON.parse(savedMonsters);
+                } else {
+                    monsterStats = JSON.parse(JSON.stringify(DEFAULT_MONSTER_STATS));
+                }
+
+                if (savedWaves) {
+                    waveData = JSON.parse(savedWaves);
+                } else {
+                    waveData = JSON.parse(JSON.stringify(DEFAULT_WAVE_DATA));
+                }
+
+                if (savedBox) {
+                    boxConfig = normalizeBoxConfig(JSON.parse(savedBox));
+                } else {
+                    boxConfig = JSON.parse(JSON.stringify(DEFAULT_BOX_CONFIG));
+                }
+            } catch (err) {
+                console.error('Storage Load Error:', err);
+                showToast('저장 데이터 복구 중 오류 발생 - 기본값으로 초기화합니다.');
+                monsterStats = JSON.parse(JSON.stringify(DEFAULT_MONSTER_STATS));
+                waveData = JSON.parse(JSON.stringify(DEFAULT_WAVE_DATA));
+                boxConfig = JSON.parse(JSON.stringify(DEFAULT_BOX_CONFIG));
+            }
+        }
+
+        function normalizeBoxConfig(config) {
+            if (!config) return JSON.parse(JSON.stringify(DEFAULT_BOX_CONFIG));
+            if (!config.default) {
+                return {
+                    default: {
+                        spawnInterval: config.spawnInterval || 30000,
+                        spawnChance: config.spawnChance || 1.0,
+                        rewardMultiplier: config.rewardMultiplier || 1.0,
+                        weights: config.weights || {}
+                    },
+                    waveOverrides: config.waveOverrides || {}
+                };
+            }
+            return config;
+        }
+
+        function saveToStorage() {
+            localStorage.setItem('bt_monsters', JSON.stringify(monsterStats));
+            localStorage.setItem('bt_waves', JSON.stringify(waveData));
+            localStorage.setItem('bt_box', JSON.stringify(boxConfig));
+            
+            const status = document.getElementById('header-status');
+            if (status) {
+                status.classList.add('show');
+                setTimeout(() => status.classList.remove('show'), 2000);
+            }
+        }
+
+        function exportToJSON() {
+            const fullData = { 
+                monsterStats, 
+                waveData, 
+                boxConfig, 
+                exportedAt: new Date().toISOString(),
+                tool: 'Nodebuster Balance Lab v2'
+            };
+            const blob = new Blob([JSON.stringify(fullData, null, 2)], { type: 'application/json' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `03_monster_balance.json`;
+            a.click();
+            URL.revokeObjectURL(url);
+            showToast('JSON 파일 내보내기 완료');
+        }
+
+        function handleImport(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                let data;
+                try {
+                    data = JSON.parse(e.target.result);
+                } catch (jsonErr) {
+                    showToast('JSON 파싱 오류: 파일 형식이 올바르지 않습니다.');
+                    console.error('JSON Parse Error:', jsonErr);
+                    return;
+                }
+
+                try {
+                    if (data.monsterStats) monsterStats = data.monsterStats;
+                    if (data.waveData) waveData = data.waveData;
+                    if (data.boxConfig) {
+                        boxConfig = normalizeBoxConfig(data.boxConfig);
+                    }
+                    saveToStorage();
+                    renderAllContents();
+                    showToast('데이터 불러오기 성공');
+                } catch (procErr) {
+                    showToast('데이터 처리 오류: ' + procErr.message);
+                    console.error('Data Processing Error:', procErr);
+                }
+            };
+            reader.readAsText(file);
+        }
+
+        function exportToJSCode() {
+            let js = `// --- MONSTER_STATS & WAVE_DATA Exported from Balance Tool ---\n\n`;
+            js += `const MONSTER_STATS = ${JSON.stringify(monsterStats, null, 4)};\n\n`;
+            
+            const waveDataNative = waveData.map(wd => ({
+                w: wd.wave,
+                interval: wd.interval * 1000,
+                pools: Object.entries(wd.monsters).map(([type, p]) => ({ type, p: p / 100 })),
+                rewards: wd.rewards || { goblinGold: 1, goblinXP: 100, boxChance: 1.0, boxInterval: 1.0, boxWeights: {} }
+            }));
+            js += `const WAVE_DATA = ${JSON.stringify(waveDataNative, null, 4)};\n\n`;
+            js += `const SPECIAL_BOX_CONFIG = ${JSON.stringify(boxConfig, null, 4)};`;
+
+            const blob = new Blob([js], { type: 'text/javascript' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `exported_game_data.js`;
+            a.click();
+            URL.revokeObjectURL(url);
+            
+            navigator.clipboard.writeText(js).then(() => {
+                showToast('JS 코드가 클립보드에 복사되고 파일로 다운로드되었습니다.');
+            });
+        }
+
+        function renderAllContents() {
+            renderMonsterList();
+            renderWaveEditor();
+            renderWaveTable();
+            renderCompositionBars();
+            updateAllCharts();
+            updateBalanceSummary();
+            renderBoxBalance();
+        }
+
+        function updateAllCharts() {
+            drawEHPChart();
+            drawDifficultyChart();
+            drawHeatmap();
+            drawCompositionAreaChart();
+            drawDPSCurveChart();
+            if (simState && simState.running) updateSimUI();
+        }
+
+        // Initialize state
+        loadFromStorage();
+
+        const DEFAULT_BOX_CONFIG = {
+            default: {
+                spawnInterval: 30000,
+                spawnChance: 1.0,
+                rewardMultiplier: 1.0,
+                weights: {
+                    'explosive_box': 10, 'vault_box': 10, 'emp_box': 10, 'repair_box': 10,
+                    'gravity_box': 10, 'freezing_box': 10, 'boost_box': 10, 'ether_box': 10,
+                    'satellite_box': 10, 'mimic_box': 5, 'alarm_box': 5, 'toxic_box': 5,
+                    'auto_weapon_core': 2, 'magnet_item': 3
+                }
+            },
+            waveOverrides: {}
+        };
+
+        const BOX_UI_INFO = {
+            'freezing_box': { name: '빙결 박스', color: '#add8e6' },
+            'boost_box': { name: '부스트 박스', color: '#ff4500' },
+            'ether_box': { name: '에테르 박스', color: '#00fa9a' },
+            'satellite_box': { name: '위성 박스', color: '#c0c0c0' },
+            'mimic_box': { name: '미믹 (함정)', color: '#ffd700' },
+            'alarm_box': { name: '경보 박스 (함정)', color: '#ffff00' },
+            'toxic_box': { name: '독가스 박스 (함정)', color: '#32cd32' },
+            'auto_weapon_core': { name: '오토 코어', color: '#00ffaa' },
+            'magnet_item': { name: '자석 아이템', color: '#00ffff' }
+        };
+
+        // Working copies
+        let selectedMonster = null;
+        let simAnimId = null;
+        let currentFilter = 'all';
+
+        // ====================================================================
+        //  UTILITY FUNCTIONS
+        // ====================================================================
+
+        function calcEHP(m) { return m.maxHp * (1 + m.radius / 50); }
+
+        function calcThreat(m) {
+            const spd = m.speedMult > 10 ? 5 : (m.speedMult || 0.01);
+            return calcEHP(m) * (0.5 + spd * 0.5);
+        }
+
+        function getWaveDataAt(wave) {
+            let before = waveData[0], after = waveData[waveData.length - 1];
+            for (let i = 0; i < waveData.length; i++) {
+                if (waveData[i].wave <= wave) before = waveData[i];
+                if (waveData[i].wave >= wave) { after = waveData[i]; break; }
+            }
+            if (before.wave === after.wave) return JSON.parse(JSON.stringify(before));
+            const t = (wave - before.wave) / (after.wave - before.wave);
+            // Interpolate monsters
+            const allKeys = new Set([...Object.keys(before.monsters), ...Object.keys(after.monsters)]);
+            const monsters = {};
+            allKeys.forEach(k => {
+                const a = before.monsters[k] || 0;
+                const b = after.monsters[k] || 0;
+                const val = a + (b - a) * t;
+                if (val > 0.01) monsters[k] = val;
+            });
+            return {
+                wave,
+                interval: before.interval + (after.interval - before.interval) * t,
+                isBoss: false,
+                monsters
+            };
+        }
+
+        function lerp(a, b, t) { return a + (b - a) * t; }
+
+        function calcWaveAvgEHP(wd) {
+            const m = wd.monsters;
+            const total = Object.values(m).reduce((s, v) => s + v, 0);
+            if (total === 0) return 1;
+            let weighted = 0;
+            Object.entries(m).forEach(([id, pct]) => {
+                const stat = monsterStats[id];
+                if (stat) weighted += calcEHP(stat) * (pct / total);
+            });
+            return weighted || 1;
+        }
+
+        function showToast(msg) {
+            const el = document.getElementById('toast');
+            el.textContent = msg;
+            el.classList.add('show');
+            setTimeout(() => el.classList.remove('show'), 2500);
+        }
+
+        // Pick a monster type from wave data using weighted random
+        function pickMonsterType(wd) {
+            const m = wd.monsters;
+            const entries = Object.entries(m);
+            const total = entries.reduce((s, [, v]) => s + v, 0);
+            if (total === 0) return 'red_t1';
+            let roll = Math.random() * total;
+            for (const [id, pct] of entries) {
+                roll -= pct;
+                if (roll <= 0) return id;
+            }
+            return entries[entries.length - 1][0];
+        }
+
+        // ====================================================================
+        //  MONSTER LIST (Sidebar)
+        // ====================================================================
+
+        function updateStat(id, key, value) {
+            monsterStats[id][key] = parseFloat(value);
+            renderEditor();
+            updateAllCharts();
+            saveToStorage();
+        }
+
+        function renderMonsterList() {
+            const list = document.getElementById('monster-list');
+            list.innerHTML = '';
+            Object.entries(monsterStats).forEach(([id, m]) => {
+                if (currentFilter !== 'all' && m.category !== currentFilter) return;
+                const item = document.createElement('div');
+                item.className = 'monster-item' + (selectedMonster === id ? ' selected' : '');
+                item.innerHTML = `
+            <span class="monster-dot" style="background:${m.color || m.outlineColor || '#888'};"></span>
+            <span style="flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${m.name || id}</span>
+            <span class="hp-badge">HP ${m.maxHp}</span>
+        `;
+                item.addEventListener('click', () => selectMonster(id));
+                list.appendChild(item);
+            });
+            updateBalanceSummary();
+        }
+
+        function filterMonsters(f) { currentFilter = f; renderMonsterList(); }
+
+        function selectMonster(id) {
+            selectedMonster = id;
+            renderMonsterList();
+            renderEditor();
+        }
+
+        // ====================================================================
+        //  STAT EDITOR
+        // ====================================================================
+
+        function renderEditor() {
+            if (!selectedMonster) return;
+            const m = monsterStats[selectedMonster];
+            document.getElementById('editor-title').textContent = `${m.name || selectedMonster} (${selectedMonster})`;
+
+            const fields = [
+                { key: 'hp', label: 'HP (현재)', min: 1, max: 100, step: 1 },
+                { key: 'maxHp', label: 'Max HP', min: 1, max: 10000, step: 1 },
+                { key: 'radius', label: '반지름 (px)', min: 5, max: 200, step: 1 },
+                { key: 'speedMult', label: '속도 배율', min: 0, max: 300, step: 0.01 },
+            ];
+
+            const ehp = calcEHP(m);
+            const threat = calcThreat(m);
+
+            let html = `
+        <div style="display:flex; gap:16px; margin-bottom:16px;">
+            <div class="sim-stat"><span class="label">EHP</span><span class="value" style="color:var(--info);">${ehp.toFixed(1)}</span></div>
+            <div class="sim-stat"><span class="label">위협도</span><span class="value" style="color:${threat > 10 ? 'var(--danger)' : threat > 3 ? 'var(--warning)' : 'var(--success)'};">${threat.toFixed(1)}</span></div>
+            <div class="sim-stat"><span class="label">카테고리</span><span class="value" style="font-size:0.8rem;">${m.category}</span></div>
+        </div>
+        <div class="form-grid">
+    `;
+            fields.forEach(f => {
+                html += `<div class="form-group"><label>${f.label}</label>
+            <input type="number" value="${m[f.key]}" min="${f.min}" max="${f.max}" step="${f.step}"
+                onchange="updateStat('${selectedMonster}','${f.key}', this.value)">
+        </div>`;
+            });
+            html += `</div><div style="margin-top:12px;"><button class="btn btn-sm btn-danger" onclick="resetMonster('${selectedMonster}')">↩ 이 몬스터 초기화</button></div>`;
+
+            document.getElementById('editor-content').innerHTML = html;
+            renderAllStatsTable();
+            renderWaveTable();
+        }
+
+        function updateStat(id, key, value) {
+            monsterStats[id][key] = parseFloat(value);
+            renderEditor();
+            updateAllCharts();
+        }
+
+        function resetMonster(id) {
+            if (DEFAULT_MONSTER_STATS[id]) {
+                monsterStats[id] = { ...DEFAULT_MONSTER_STATS[id] };
+                renderEditor(); renderMonsterList(); updateAllCharts();
+                showToast(`${id} 초기값으로 복원됨`);
+            }
+        }
+
+        // ====================================================================
+        //  ALL STATS TABLE
+        // ====================================================================
+
+        function renderAllStatsTable() {
+            const body = document.getElementById('all-stats-body');
+            body.innerHTML = '';
+            Object.entries(monsterStats).forEach(([id, m]) => {
+                const ehp = calcEHP(m);
+                const threat = calcThreat(m);
+                const tClass = threat > 10 ? 'val-bad' : threat > 3 ? 'val-warn' : 'val-good';
+                body.innerHTML += `<tr style="cursor:pointer;" onclick="selectMonster('${id}')">
+            <td style="color:${m.color}; font-weight:600;">${m.name || id}</td>
+            <td>${m.hp}</td><td>${m.maxHp}</td><td>${m.radius}</td>
+            <td>${typeof m.speedMult === 'number' ? m.speedMult : '—'}</td>
+            <td>${ehp.toFixed(1)}</td><td class="${tClass}">${threat.toFixed(1)}</td>
+        </tr>`;
+            });
+        }
+
+        // ====================================================================
+        //  WAVE TABLE (read-only overview)
+        // ====================================================================
+
+        function renderWaveTable() {
+            // Dynamic header based on all monsters appearing in wave data
+            const usedMonsters = new Set();
+            waveData.forEach(wd => Object.keys(wd.monsters).forEach(k => usedMonsters.add(k)));
+            const mKeys = SPAWNABLE_MONSTERS.filter(k => usedMonsters.has(k));
+
+            const header = document.getElementById('wave-table-header');
+            header.innerHTML = '<th>웨이브</th><th>주기</th>';
+            mKeys.forEach(k => {
+                const m = monsterStats[k];
+                header.innerHTML += `<th style="color:${m?.color || '#888'};">${m?.name || k}</th>`;
+            });
+            header.innerHTML += '<th>평균 EHP</th><th>DPS 필요</th>';
+
+            const body = document.getElementById('wave-table-body');
+            body.innerHTML = '';
+            for (let w = 1; w <= 20; w++) {
+                const wd = getWaveDataAt(w);
+                const avgEhp = calcWaveAvgEHP(wd);
+                const dpsReq = avgEhp / wd.interval;
+                let row = `<tr><td style="font-weight:700;${wd.isBoss ? 'color:var(--danger);' : ''}">${w}${wd.isBoss ? ' 🔥' : ''}</td>`;
+                row += `<td>${wd.interval.toFixed(1)}s</td>`;
+                mKeys.forEach(k => {
+                    const v = wd.monsters[k] || 0;
+                    row += `<td style="color:${v > 0 ? '#fff' : '#333'};">${v > 0 ? v.toFixed(0) + '%' : '—'}</td>`;
+                });
+                row += `<td>${avgEhp.toFixed(1)}</td>`;
+                row += `<td class="${dpsReq > 3 ? 'val-bad' : dpsReq > 1.5 ? 'val-warn' : 'val-good'}">${dpsReq.toFixed(2)}</td>`;
+                row += '</tr>';
+                body.innerHTML += row;
+            }
+        }
+
+        // ====================================================================
+        //  WAVE EDITOR
+        // ====================================================================
+
+        function renderWaveEditor() {
+            const table = document.getElementById('we-grid');
+            // Sort wave data by wave number
+            waveData.sort((a, b) => a.wave - b.wave);
+
+            // Header
+            let html = '<thead><tr>';
+            html += '<th class="we-th-wave">웨이브</th>';
+            html += '<th class="we-th-interval">주기(s)</th>';
+            SPAWNABLE_MONSTERS.forEach(id => {
+                const m = monsterStats[id];
+                html += `<th><span class="we-dot" style="background:${m?.color || '#888'};"></span>${m?.name || id}</th>`;
+            });
+            html += '<th class="we-th-total">합계</th>';
+            html += '<th>보상</th>';
+            html += '<th>보스</th>';
+            html += '<th>동작</th>';
+            html += '</tr></thead>';
+
+            // Body
+            html += '<tbody>';
+            waveData.forEach((wd, idx) => {
+                const total = Object.values(wd.monsters).reduce((s, v) => s + v, 0);
+                const totalClass = Math.abs(total - 100) < 0.5 ? 'val-good' : total > 100 ? 'val-bad' : 'val-warn';
+                const isBossRow = wd.isBoss ? ' boss-row' : '';
+
+                html += `<tr class="${isBossRow}">`;
+                html += `<td class="we-td-wave">W${wd.wave}</td>`;
+                html += `<td class="we-td-interval"><input class="we-interval-input" type="number" value="${wd.interval}" min="0.1" max="30" step="0.1" onchange="weUpdateInterval(${idx}, this.value)"></td>`;
+
+                SPAWNABLE_MONSTERS.forEach(id => {
+                    const val = wd.monsters[id] || 0;
+                    const hasVal = val > 0;
+                    html += `<td><input class="we-pct-input${hasVal ? ' has-value' : ''}" type="number" value="${hasVal ? val : ''}" min="0" max="100" step="1" placeholder="—" onchange="weUpdatePct(${idx}, '${id}', this.value)" onfocus="this.select()"></td>`;
+                });
+
+                html += `<td class="we-td-total ${totalClass}">${total.toFixed(0)}%</td>`;
+                html += `<td><button class="we-row-btn reward" title="보상 및 박스 설정" onclick="weOpenRewards(${idx})">🎁</button></td>`;
+                html += `<td><input type="checkbox" ${wd.isBoss ? 'checked' : ''} onchange="weToggleBoss(${idx}, this.checked)" style="cursor:pointer;"></td>`;
+                html += `<td><div class="we-row-actions">
+            <button class="we-row-btn" title="복사" onclick="weCopyWave(${idx})">📋</button>
+            <button class="we-row-btn" title="붙여넣기" onclick="wePasteWave(${idx})">📄</button>
+            <button class="we-row-btn" title="정규화" onclick="weNormalizeRow(${idx})">📐</button>
+            <button class="we-row-btn del" title="삭제" onclick="weDeleteWave(${idx})">🗑</button>
+        </div></td>`;
+                html += '</tr>';
+            });
+            html += '</tbody>';
+
+            table.innerHTML = html;
+            renderCompositionBars();
+            drawCompositionAreaChart();
+        }
+
+        function weUpdateInterval(idx, value) {
+            waveData[idx].interval = Math.max(0.1, parseFloat(value) || 1);
+            updateAllCharts();
+            saveToStorage();
+        }
+
+        function weUpdatePct(idx, monsterId, value) {
+            const val = parseFloat(value) || 0;
+            if (val > 0) {
+                waveData[idx].monsters[monsterId] = val;
+            } else {
+                delete waveData[idx].monsters[monsterId];
+            }
+            renderWaveEditor();
+            updateAllCharts();
+            saveToStorage();
+        }
+
+        function weToggleBoss(idx, checked) {
+            waveData[idx].isBoss = checked;
+            renderWaveEditor();
+            saveToStorage();
+        }
+
+        // --- WAVE REWARDS MODAL LOGIC ---
+        let currentRewardWaveIdx = null;
+
+        function weOpenRewards(idx) {
+            currentRewardWaveIdx = idx;
+            const wd = waveData[idx];
+            if (!wd.rewards) {
+                wd.rewards = { goblinGold: 1, goblinXP: 100, boxChance: 1.0, boxInterval: 1.0, boxWeights: {} };
+            }
+            const rw = wd.rewards;
+            document.getElementById('reward-modal-title').textContent = `Wave ${wd.wave} 보상 및 박스 설정`;
+            
+            let html = `
+                <div class="reward-section-title">황금 고블린 보상</div>
+                <div class="modal-grid">
+                    <div class="form-group">
+                        <label>골드 보상 (상대값)</label>
+                        <input type="number" value="${rw.goblinGold || 1}" step="0.1" onchange="weUpdateReward(${idx}, 'goblinGold', this.value)">
+                    </div>
+                    <div class="form-group">
+                        <label>XP 보상</label>
+                        <input type="number" value="${rw.goblinXP || 100}" step="10" onchange="weUpdateReward(${idx}, 'goblinXP', this.value)">
+                    </div>
+                </div>
+
+                <div class="reward-section-title">랜덤 박스 스폰 설정</div>
+                <div class="modal-grid">
+                    <div class="form-group">
+                        <label>스폰 확률 배율</label>
+                        <input type="number" value="${rw.boxChance || 1.0}" step="0.1" onchange="weUpdateReward(${idx}, 'boxChance', this.value)">
+                    </div>
+                    <div class="form-group">
+                        <label>스폰 간격 배율 (낮을수록 자주)</label>
+                        <input type="number" value="${rw.boxInterval || 1.0}" step="0.1" onchange="weUpdateReward(${idx}, 'boxInterval', this.value)">
+                    </div>
+                </div>
+
+                <div class="reward-section-title">웨이브 전용 박스 가중치 (Weights)</div>
+                <p style="font-size:0.7rem; color:var(--text-dim); margin-bottom:10px;">기본 가중치를 덮어씁니다. 비워두면 기본값을 사용합니다.</p>
+                <div id="modal-weights-grid" style="display:grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap:8px;">
+                </div>
+            `;
+            
+            document.getElementById('reward-modal-content').innerHTML = html;
+            
+            // Render weights grid for the modal
+            const weightsGrid = document.getElementById('modal-weights-grid');
+            Object.keys(DEFAULT_BOX_CONFIG.default.weights).forEach(id => {
+                const info = BOX_UI_INFO[id] || { name: id, color: '#888' };
+                const weight = rw.boxWeights[id] !== undefined ? rw.boxWeights[id] : '';
+                
+                const item = document.createElement('div');
+                item.style = 'display:flex; align-items:center; gap:8px; background:rgba(0,0,0,0.2); padding:4px 8px; border-radius:4px; font-size:0.7rem;';
+                item.innerHTML = `
+                    <span style="color:${info.color}; flex:1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${info.name}</span>
+                    <input type="number" style="width:50px; padding:2px; font-size:0.7rem;" value="${weight}" placeholder="기본" 
+                        onchange="weUpdateBoxWeight(${idx}, '${id}', this.value)">
+                `;
+                weightsGrid.appendChild(item);
+            });
+
+            document.getElementById('rewards-modal').classList.add('active');
+        }
+
+        function closeRewardsModal() {
+            document.getElementById('rewards-modal').classList.remove('active');
+            renderWaveEditor();
+        }
+
+        function weUpdateReward(idx, key, value) {
+            if (!waveData[idx].rewards) waveData[idx].rewards = {};
+            waveData[idx].rewards[key] = parseFloat(value);
+        }
+
+        function weUpdateBoxWeight(waveIdx, boxId, value) {
+            if (!waveData[waveIdx].rewards) waveData[waveIdx].rewards = { boxWeights: {} };
+            if (!waveData[waveIdx].rewards.boxWeights) waveData[waveIdx].rewards.boxWeights = {};
+            
+            if (value === '') {
+                delete waveData[waveIdx].rewards.boxWeights[boxId];
+            } else {
+                waveData[waveIdx].rewards.boxWeights[boxId] = parseFloat(value);
+            }
+        }
+
+        function weAddWave() {
+            const lastWave = waveData.length > 0 ? waveData[waveData.length - 1].wave : 0;
+            const newWave = lastWave + 1;
+            // Copy last wave's composition as starting point
+            const lastMonsters = waveData.length > 0 ? { ...waveData[waveData.length - 1].monsters } : { red_t1: 100 };
+            const lastInterval = waveData.length > 0 ? Math.max(0.3, waveData[waveData.length - 1].interval - 0.2) : 3.0;
+            waveData.push({ wave: newWave, interval: lastInterval, isBoss: false, monsters: lastMonsters });
+            renderWaveEditor();
+            updateAllCharts();
+            showToast(`웨이브 ${newWave} 추가됨`);
+        }
+
+        function weDeleteWave(idx) {
+            if (waveData.length <= 1) { showToast('최소 1개 웨이브는 필요합니다.'); return; }
+            const removed = waveData.splice(idx, 1);
+            renderWaveEditor();
+            updateAllCharts();
+            showToast(`웨이브 ${removed[0].wave} 삭제됨`);
+        }
+
+        function weCopyWave(idx) {
+            weCopiedWave = JSON.parse(JSON.stringify(waveData[idx]));
+            showToast(`웨이브 ${waveData[idx].wave} 구성 복사됨`);
+        }
+
+        function wePasteWave(idx) {
+            if (!weCopiedWave) { showToast('복사된 데이터가 없습니다.'); return; }
+            waveData[idx].monsters = { ...weCopiedWave.monsters };
+            waveData[idx].interval = weCopiedWave.interval;
+            renderWaveEditor();
+            updateAllCharts();
+            showToast(`웨이브 ${waveData[idx].wave}에 붙여넣기 완료`);
+        }
+
+        function weNormalizeRow(idx) {
+            const m = waveData[idx].monsters;
+            const total = Object.values(m).reduce((s, v) => s + v, 0);
+            if (total === 0) return;
+            const scale = 100 / total;
+            Object.keys(m).forEach(k => { m[k] = Math.round(m[k] * scale * 10) / 10; });
+            // Fix rounding to exactly 100
+            const newTotal = Object.values(m).reduce((s, v) => s + v, 0);
+            const diff = 100 - newTotal;
+            if (diff !== 0) {
+                const firstKey = Object.keys(m)[0];
+                if (firstKey) m[firstKey] = Math.round((m[firstKey] + diff) * 10) / 10;
+            }
+            renderWaveEditor();
+            updateAllCharts();
+        }
+
+        function weNormalizeAll() {
+            waveData.forEach((_, idx) => {
+                const m = waveData[idx].monsters;
+                const total = Object.values(m).reduce((s, v) => s + v, 0);
+                if (total > 0 && Math.abs(total - 100) > 0.5) {
+                    const scale = 100 / total;
+                    Object.keys(m).forEach(k => { m[k] = Math.round(m[k] * scale * 10) / 10; });
+                    const newTotal = Object.values(m).reduce((s, v) => s + v, 0);
+                    const diff = 100 - newTotal;
+                    if (diff !== 0) { const fk = Object.keys(m)[0]; if (fk) m[fk] = Math.round((m[fk] + diff) * 10) / 10; }
+                }
+            });
+            renderWaveEditor();
+            updateAllCharts();
+            showToast('전체 웨이브 정규화 완료');
+        }
+
+        function weResetAll() {
+            if (confirm('모든 데이터를 초기 기본값으로 복구하시겠습니까? 현재 작업 중인 내용은 사라집니다.')) {
+                monsterStats = JSON.parse(JSON.stringify(DEFAULT_MONSTER_STATS));
+                waveData = JSON.parse(JSON.stringify(DEFAULT_WAVE_DATA));
+                boxConfig = JSON.parse(JSON.stringify(DEFAULT_BOX_CONFIG));
+                saveToStorage();
+                renderAllContents();
+                showToast('기본값으로 복원되었습니다.');
+            }
+        }
+
+        function weAutoFill() {
+            // Fill gaps between defined waves via interpolation
+            const defined = waveData.map(w => w.wave);
+            const minW = Math.min(...defined);
+            const maxW = Math.max(...defined);
+            let added = 0;
+            for (let w = minW; w <= maxW; w++) {
+                if (!defined.includes(w)) {
+                    const interpolated = getWaveDataAt(w);
+                    // Round monster percentages
+                    Object.keys(interpolated.monsters).forEach(k => {
+                        interpolated.monsters[k] = Math.round(interpolated.monsters[k] * 10) / 10;
+                    });
+                    waveData.push(interpolated);
+                    added++;
+                }
+            }
+            waveData.sort((a, b) => a.wave - b.wave);
+            renderWaveEditor();
+            updateAllCharts();
+            showToast(`${added}개 웨이브 자동 채워짐`);
+        }
+
+        // ====================================================================
+        //  WAVE COMPOSITION BARS (visual)
+        // ====================================================================
+
+        function renderCompositionBars() {
+            const container = document.getElementById('we-composition-bars');
+            container.innerHTML = '';
+
+            waveData.forEach(wd => {
+                const total = Object.values(wd.monsters).reduce((s, v) => s + v, 0) || 1;
+                const row = document.createElement('div');
+                row.style.cssText = 'display:grid; grid-template-columns:50px 1fr 40px; gap:6px; align-items:center;';
+
+                const label = document.createElement('span');
+                label.style.cssText = `font-family:'Orbitron',sans-serif; font-size:0.65rem; color:${wd.isBoss ? 'var(--danger)' : 'var(--info)'}; text-align:right;`;
+                label.textContent = `W${wd.wave}`;
+                row.appendChild(label);
+
+                const bar = document.createElement('div');
+                bar.className = 'we-composition-bar';
+                Object.entries(wd.monsters).forEach(([id, pct]) => {
+                    const m = monsterStats[id];
+                    const seg = document.createElement('div');
+                    seg.className = 'segment';
+                    seg.style.width = (pct / total * 100) + '%';
+                    seg.style.background = m?.color || '#555';
+                    seg.title = `${m?.name || id}: ${pct.toFixed(1)}%`;
+                    bar.appendChild(seg);
+                });
+                row.appendChild(bar);
+
+                const totalLabel = document.createElement('span');
+                totalLabel.style.cssText = `font-family:'JetBrains Mono',monospace; font-size:0.65rem; color:${Math.abs(total - 100) < 0.5 ? 'var(--success)' : 'var(--warning)'};`;
+                totalLabel.textContent = total.toFixed(0) + '%';
+                row.appendChild(totalLabel);
+
+                container.appendChild(row);
+            });
+
+            // Legend
+            const legend = document.getElementById('we-legend');
+            legend.innerHTML = '';
+            const usedMonsters = new Set();
+            waveData.forEach(wd => Object.keys(wd.monsters).forEach(k => usedMonsters.add(k)));
+            usedMonsters.forEach(id => {
+                const m = monsterStats[id];
+                legend.innerHTML += `<span class="legend-item"><span class="legend-swatch" style="background:${m?.color || '#888'}; width:10px; height:10px; border-radius:2px;"></span> ${m?.name || id}</span>`;
+            });
+        }
+
+        // ====================================================================
+        //  COMPOSITION AREA CHART
+        // ====================================================================
+
+        function drawCompositionAreaChart() {
+            const canvas = document.getElementById('composition-area-chart');
+            if (!canvas) return;
+            const ctx = canvas.getContext('2d');
+            const dpr = window.devicePixelRatio || 1;
+            canvas.width = canvas.offsetWidth * dpr;
+            canvas.height = canvas.offsetHeight * dpr;
+            ctx.scale(dpr, dpr);
+            const W = canvas.offsetWidth, H = canvas.offsetHeight;
+
+            ctx.fillStyle = '#0d0d1a';
+            ctx.fillRect(0, 0, W, H);
+
+            if (waveData.length < 2) return;
+
+            const pad = { l: 45, r: 20, t: 15, b: 30 };
+            const chartW = W - pad.l - pad.r;
+            const chartH = H - pad.t - pad.b;
+
+            // Collect all used monster types in order
+            const usedMonsters = [];
+            SPAWNABLE_MONSTERS.forEach(id => {
+                if (waveData.some(wd => (wd.monsters[id] || 0) > 0)) usedMonsters.push(id);
+            });
+
+            const maxWave = waveData[waveData.length - 1].wave;
+            const minWave = waveData[0].wave;
+            const waveRange = maxWave - minWave || 1;
+
+            // Build stacked data for each wave point
+            const points = waveData.map(wd => {
+                const total = Object.values(wd.monsters).reduce((s, v) => s + v, 0) || 1;
+                const normalized = {};
+                usedMonsters.forEach(id => {
+                    normalized[id] = (wd.monsters[id] || 0) / total * 100;
+                });
+                return { wave: wd.wave, data: normalized };
+            });
+
+            // Draw stacked areas (bottom to top)
+            usedMonsters.forEach((id, mi) => {
+                const m = monsterStats[id];
+                ctx.beginPath();
+
+                // Forward path (top of this layer)
+                points.forEach((p, i) => {
+                    const x = pad.l + ((p.wave - minWave) / waveRange) * chartW;
+                    let stackedY = 0;
+                    for (let j = 0; j <= mi; j++) stackedY += p.data[usedMonsters[j]] || 0;
+                    const y = pad.t + chartH - (stackedY / 100) * chartH;
+                    if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+                });
+
+                // Backward path (top of previous layer = bottom of this)
+                for (let i = points.length - 1; i >= 0; i--) {
+                    const p = points[i];
+                    const x = pad.l + ((p.wave - minWave) / waveRange) * chartW;
+                    let stackedY = 0;
+                    for (let j = 0; j < mi; j++) stackedY += p.data[usedMonsters[j]] || 0;
+                    const y = pad.t + chartH - (stackedY / 100) * chartH;
+                    ctx.lineTo(x, y);
+                }
+
+                ctx.closePath();
+                ctx.fillStyle = (m?.color || '#555') + 'aa';
+                ctx.fill();
+            });
+
+            // Wave labels
+            ctx.fillStyle = '#555';
+            ctx.font = '9px JetBrains Mono';
+            ctx.textAlign = 'center';
+            points.forEach(p => {
+                const x = pad.l + ((p.wave - minWave) / waveRange) * chartW;
+                ctx.fillText(`W${p.wave}`, x, pad.t + chartH + 14);
+            });
+
+            // Y axis labels
+            ctx.textAlign = 'right';
+            for (let i = 0; i <= 4; i++) {
+                const y = pad.t + chartH - (i / 4) * chartH;
+                ctx.fillText(`${i * 25}%`, pad.l - 4, y + 3);
+            }
+        }
+
+        // ====================================================================
+        //  BALANCE SUMMARY (Sidebar)
+        // ====================================================================
+
+        function updateBalanceSummary() {
+            const el = document.getElementById('balance-summary');
+            const combatEhp = Object.entries(monsterStats)
+                .filter(([id, m]) => m.category !== 'boss' && id !== 'mineral_node' && id !== 'golden_goblin')
+                .map(([, m]) => calcEHP(m));
+
+            const avg = combatEhp.reduce((s, v) => s + v, 0) / combatEhp.length;
+            const max = Math.max(...combatEhp);
+            const min = Math.min(...combatEhp);
+            const spread = max / Math.max(min, 0.01);
+
+            el.innerHTML = `
+        <div style="display:flex; justify-content:space-between;"><span style="color:var(--text-dim);">전투 몬스터 수</span><span style="font-weight:700;">${combatEhp.length}</span></div>
+        <div style="display:flex; justify-content:space-between;"><span style="color:var(--text-dim);">평균 EHP</span><span style="font-weight:700; color:var(--info);">${avg.toFixed(1)}</span></div>
+        <div style="display:flex; justify-content:space-between;"><span style="color:var(--text-dim);">EHP 범위</span><span style="font-weight:700;">${min.toFixed(1)} ~ ${max.toFixed(1)}</span></div>
+        <div style="display:flex; justify-content:space-between;"><span style="color:var(--text-dim);">편차(Max/Min)</span><span style="font-weight:700; color:${spread > 10 ? 'var(--danger)' : spread > 5 ? 'var(--warning)' : 'var(--success)'};">×${spread.toFixed(1)}</span></div>
+    `;
+        }
+
+        // ====================================================================
+        //  SIMULATION ENGINE
+        // ====================================================================
+
+        let simState = null;
+
+        function runSimulation() {
+            if (simAnimId) cancelAnimationFrame(simAnimId);
+            const wave = parseInt(document.getElementById('sim-wave').value) || 1;
+            const dps = parseFloat(document.getElementById('sim-dps').value) || 1;
+            const duration = parseFloat(document.getElementById('sim-duration').value) || 60;
+            const wd = getWaveDataAt(wave);
+
+            simState = { wave, dps, duration, wd, enemies: [], killed: 0, leaked: 0, elapsed: 0, peakCount: 0, spawnTimer: 0, running: true, lastTime: performance.now() };
+            simLoop();
+        }
+
+        function stopSimulation() {
+            if (simState) simState.running = false;
+            if (simAnimId) cancelAnimationFrame(simAnimId);
+        }
+
+        function simLoop() {
+            if (!simState || !simState.running) return;
+            const now = performance.now();
+            const dt = Math.min((now - simState.lastTime) / 1000, 0.05);
+            simState.lastTime = now;
+            simState.elapsed += dt;
+
+            if (simState.elapsed >= simState.duration) { simState.running = false; updateSimUI(); return; }
+
+            simState.spawnTimer -= dt;
+            if (simState.spawnTimer <= 0) { simState.spawnTimer = simState.wd.interval; spawnSimEnemy(); }
+
+            let dpsPool = simState.dps * dt;
+            const cx = 300, cy = 150;
+            for (let i = simState.enemies.length - 1; i >= 0; i--) {
+                const e = simState.enemies[i];
+                const dx = cx - e.x, dy = cy - e.y;
+                const dist = Math.hypot(dx, dy);
+                const spd = (e.speedMult > 10 ? e.speedMult : e.speedMult * 100) * dt;
+                if (dist > 10) { e.x += (dx / dist) * spd; e.y += (dy / dist) * spd; }
+                else { simState.leaked++; simState.enemies.splice(i, 1); continue; }
+                if (dpsPool > 0) {
+                    const dmg = Math.min(dpsPool, e.currentHp);
+                    e.currentHp -= dmg; dpsPool -= dmg;
+                    if (e.currentHp <= 0) { simState.killed++; simState.enemies.splice(i, 1); }
+                }
+            }
+            simState.peakCount = Math.max(simState.peakCount, simState.enemies.length);
+            updateSimUI(); drawSimCanvas();
+            simAnimId = requestAnimationFrame(simLoop);
+        }
+
+        function spawnSimEnemy() {
+            const type = pickMonsterType(simState.wd);
+            const m = monsterStats[type];
+            if (!m) return;
+            const side = Math.floor(Math.random() * 4);
+            let x, y;
+            if (side === 0) { x = Math.random() * 600; y = 0; }
+            else if (side === 1) { x = 600; y = Math.random() * 300; }
+            else if (side === 2) { x = Math.random() * 600; y = 300; }
+            else { x = 0; y = Math.random() * 300; }
+
+            simState.enemies.push({ type, x, y, currentHp: m.maxHp, maxHp: m.maxHp, radius: Math.min(m.radius * 0.4, 20), speedMult: m.speedMult, color: m.color });
+        }
+
+        function updateSimUI() {
+            document.getElementById('sim-killed').textContent = simState.killed;
+            document.getElementById('sim-leaked').textContent = simState.leaked;
+            document.getElementById('sim-time').textContent = simState.elapsed.toFixed(1) + 's';
+            document.getElementById('sim-peak').textContent = simState.peakCount;
+            const ratio = simState.leaked / Math.max(simState.killed + simState.leaked, 1);
+            const verdict = ratio < 0.05 ? '✅ 안정' : ratio < 0.15 ? '⚠️ 위험' : '❌ 실패';
+            const vEl = document.getElementById('sim-verdict');
+            vEl.textContent = verdict;
+            vEl.style.color = ratio < 0.05 ? 'var(--success)' : ratio < 0.15 ? 'var(--warning)' : 'var(--danger)';
+        }
+
+        function drawSimCanvas() {
+            const canvas = document.getElementById('sim-canvas');
+            const ctx = canvas.getContext('2d');
+            canvas.width = canvas.offsetWidth * (window.devicePixelRatio || 1);
+            canvas.height = canvas.offsetHeight * (window.devicePixelRatio || 1);
+            ctx.scale(canvas.width / 600, canvas.height / 300);
+            ctx.fillStyle = '#080812'; ctx.fillRect(0, 0, 600, 300);
+            ctx.strokeStyle = 'rgba(138,43,226,0.08)'; ctx.lineWidth = 0.5;
+            for (let x = 0; x < 600; x += 40) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, 300); ctx.stroke(); }
+            for (let y = 0; y < 300; y += 40) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(600, y); ctx.stroke(); }
+            ctx.fillStyle = 'rgba(138,43,226,0.3)'; ctx.beginPath(); ctx.arc(300, 150, 15, 0, Math.PI * 2); ctx.fill();
+            ctx.fillStyle = '#8a2be2'; ctx.beginPath(); ctx.arc(300, 150, 8, 0, Math.PI * 2); ctx.fill();
+            simState.enemies.forEach(e => {
+                const hpRatio = e.currentHp / e.maxHp;
+                ctx.globalAlpha = 0.4 + hpRatio * 0.6;
+                ctx.fillStyle = e.color; ctx.beginPath(); ctx.arc(e.x, e.y, e.radius, 0, Math.PI * 2); ctx.fill();
+                if (e.maxHp > 1) {
+                    ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.fillRect(e.x - e.radius, e.y - e.radius - 5, e.radius * 2, 3);
+                    ctx.fillStyle = hpRatio > 0.5 ? '#00e676' : hpRatio > 0.2 ? '#ffab00' : '#ff3b5c';
+                    ctx.fillRect(e.x - e.radius, e.y - e.radius - 5, e.radius * 2 * hpRatio, 3);
+                }
+            });
+            ctx.globalAlpha = 1;
+            if (simState.duration > 0) { const pct = simState.elapsed / simState.duration; ctx.fillStyle = 'rgba(138,43,226,0.3)'; ctx.fillRect(0, 296, 600 * pct, 4); }
+        }
+
+        // ====================================================================
+        //  BATCH SIMULATION
+        // ====================================================================
+
+        function runBatchSim() {
+            const dps = parseFloat(document.getElementById('batch-dps').value) || 1;
+            const results = [];
+            for (let w = 1; w <= 20; w++) {
+                const wd = getWaveDataAt(w);
+                if (wd.isBoss) { results.push({ wave: w, killed: 0, leaked: 0, boss: true }); continue; }
+                let killed = 0, leaked = 0, enemies = [], spawnTimer = 0;
+                const duration = 60, steps = 600, dtSim = duration / steps;
+                for (let step = 0; step < steps; step++) {
+                    spawnTimer -= dtSim;
+                    if (spawnTimer <= 0) {
+                        spawnTimer = wd.interval;
+                        const type = pickMonsterType(wd);
+                        const m = monsterStats[type];
+                        if (m) enemies.push({ hp: m.maxHp, dist: 400 + Math.random() * 100, speed: (m.speedMult > 10 ? m.speedMult : m.speedMult * 100) });
+                    }
+                    let dpsPool = dps * dtSim;
+                    for (let i = enemies.length - 1; i >= 0; i--) {
+                        enemies[i].dist -= enemies[i].speed * dtSim;
+                        if (enemies[i].dist <= 0) { leaked++; enemies.splice(i, 1); continue; }
+                        if (dpsPool > 0) { const dmg = Math.min(dpsPool, enemies[i].hp); enemies[i].hp -= dmg; dpsPool -= dmg; if (enemies[i].hp <= 0) { killed++; enemies.splice(i, 1); } }
+                    }
+                }
+                results.push({ wave: w, killed, leaked, boss: false });
+            }
+            drawBatchChart(results);
+        }
+
+        function drawBatchChart(results) {
+            const canvas = document.getElementById('batch-chart');
+            const ctx = canvas.getContext('2d');
+            const dpr = window.devicePixelRatio || 1;
+            canvas.width = canvas.offsetWidth * dpr; canvas.height = canvas.offsetHeight * dpr;
+            ctx.scale(dpr, dpr);
+            const W = canvas.offsetWidth, H = canvas.offsetHeight;
+            ctx.fillStyle = '#0d0d1a'; ctx.fillRect(0, 0, W, H);
+            const pad = { l: 50, r: 20, t: 20, b: 35 };
+            const chartW = W - pad.l - pad.r, chartH = H - pad.t - pad.b;
+            const maxLeaked = Math.max(20, ...results.map(r => r.leaked));
+            const barW = chartW / results.length - 4;
+            ctx.strokeStyle = 'rgba(255,255,255,0.1)'; ctx.lineWidth = 1;
+            ctx.beginPath(); ctx.moveTo(pad.l, pad.t); ctx.lineTo(pad.l, pad.t + chartH); ctx.lineTo(pad.l + chartW, pad.t + chartH); ctx.stroke();
+            ctx.fillStyle = '#555'; ctx.font = '10px Inter'; ctx.textAlign = 'right';
+            for (let i = 0; i <= 4; i++) {
+                const y = pad.t + chartH - (i / 4) * chartH; const val = Math.round(maxLeaked * i / 4);
+                ctx.fillText(val, pad.l - 6, y + 3);
+                ctx.strokeStyle = 'rgba(255,255,255,0.04)'; ctx.beginPath(); ctx.moveTo(pad.l, y); ctx.lineTo(pad.l + chartW, y); ctx.stroke();
+            }
+            results.forEach((r, i) => {
+                const x = pad.l + i * (chartW / results.length) + 2;
+                if (r.boss) {
+                    ctx.fillStyle = 'rgba(255,59,92,0.2)'; ctx.fillRect(x, pad.t, barW, chartH);
+                    ctx.fillStyle = '#ff3b5c'; ctx.font = 'bold 10px Orbitron'; ctx.textAlign = 'center';
+                    ctx.fillText('BOSS', x + barW / 2, pad.t + chartH / 2);
+                } else {
+                    const leakH = (r.leaked / maxLeaked) * chartH;
+                    const color = r.leaked < 5 ? '#00e676' : r.leaked < 10 ? '#ffab00' : '#ff3b5c';
+                    ctx.fillStyle = color; ctx.globalAlpha = 0.7;
+                    ctx.fillRect(x, pad.t + chartH - leakH, barW, leakH); ctx.globalAlpha = 1;
+                }
+                ctx.fillStyle = '#888'; ctx.font = '9px JetBrains Mono'; ctx.textAlign = 'center';
+                ctx.fillText(r.wave, x + barW / 2, pad.t + chartH + 14);
+            });
+        }
+
+        // ====================================================================
+        //  AUTO-BALANCE ENGINE
+        // ====================================================================
+
+        function renderAutoBalanceRows() {
+            const container = document.getElementById('autobalance-rows');
+            container.innerHTML = '';
+            const combatMonsters = Object.entries(monsterStats).filter(([id, m]) => m.category !== 'boss' && id !== 'mineral_node' && id !== 'golden_goblin');
+            combatMonsters.forEach(([id, m]) => {
+                const ehp = calcEHP(m);
+                const row = document.createElement('div');
+                row.className = 'balance-range-row';
+                row.innerHTML = `
+            <div class="name"><span style="background:${m.color}; width:6px; height:6px; border-radius:50%; display:inline-block;"></span> ${m.name || id}</div>
+            <div class="slider-wrap"><input type="range" style="width:100%;" min="0.5" max="30" step="0.1" value="${ehp}" disabled></div>
+            <input type="number" class="ab-min" data-id="${id}" value="${Math.max(0.5, ehp * 0.7).toFixed(1)}" min="0.1" step="0.1">
+            <input type="number" class="ab-max" data-id="${id}" value="${(ehp * 1.5).toFixed(1)}" min="0.1" step="0.1">
+            <span class="balance-result-badge badge-ok" id="ab-result-${id}">EHP ${ehp.toFixed(1)}</span>
+        `;
+                container.appendChild(row);
+            });
+        }
+
+        function runAutoBalance() {
+            const log = [];
+            log.push('=== 자동 밸런싱 시작 ===');
+            log.push(`시간: ${new Date().toLocaleString()}\n`);
+            const waveStart = parseInt(document.getElementById('ab-wave-start').value) || 1;
+            const waveEnd = parseInt(document.getElementById('ab-wave-end').value) || 20;
+            const preset = document.getElementById('ab-preset').value;
+            log.push(`대상 웨이브: ${waveStart} ~ ${waveEnd}`);
+            log.push(`난이도 곡선: ${preset}\n`);
+
+            const constraints = {};
+            document.querySelectorAll('.ab-min').forEach(el => {
+                const id = el.dataset.id;
+                const maxEl = document.querySelector(`.ab-max[data-id="${id}"]`);
+                constraints[id] = { min: parseFloat(el.value) || 0.5, max: parseFloat(maxEl?.value) || 30 };
+            });
+
+            let adjustments = 0;
+            Object.entries(constraints).forEach(([id, c]) => {
+                const m = monsterStats[id];
+                const currentEHP = calcEHP(m);
+                if (currentEHP < c.min) {
+                    const oldMaxHp = m.maxHp;
+                    m.maxHp = Math.ceil(m.maxHp * (c.min / currentEHP));
+                    m.hp = Math.min(m.hp, m.maxHp);
+                    log.push(`[조정] ${m.name}: maxHp ${oldMaxHp} → ${m.maxHp} (EHP ${currentEHP.toFixed(1)} → ${calcEHP(m).toFixed(1)})`);
+                    adjustments++;
+                } else if (currentEHP > c.max) {
+                    const oldMaxHp = m.maxHp;
+                    m.maxHp = Math.max(1, Math.floor(m.maxHp * (c.max / currentEHP)));
+                    m.hp = Math.min(m.hp, m.maxHp);
+                    if (calcEHP(m) > c.max) {
+                        const oldR = m.radius;
+                        m.radius = Math.max(5, Math.round(m.radius * Math.sqrt(c.max / calcEHP(m))));
+                        log.push(`[조정] ${m.name}: maxHp ${oldMaxHp} → ${m.maxHp}, radius ${oldR} → ${m.radius} (EHP → ${calcEHP(m).toFixed(1)})`);
+                    } else {
+                        log.push(`[조정] ${m.name}: maxHp ${oldMaxHp} → ${m.maxHp} (EHP → ${calcEHP(m).toFixed(1)})`);
+                    }
+                    adjustments++;
+                } else {
+                    log.push(`[유지] ${m.name}: EHP ${currentEHP.toFixed(1)}`);
+                }
+            });
+
+            log.push(`\n총 ${adjustments}개 몬스터 조정 완료.\n=== 밸런싱 완료 ===`);
+            document.getElementById('balance-log').textContent = log.join('\n');
+
+            Object.entries(constraints).forEach(([id, c]) => {
+                const ehp = calcEHP(monsterStats[id]);
+                const badge = document.getElementById(`ab-result-${id}`);
+                if (badge) {
+                    badge.textContent = `EHP ${ehp.toFixed(1)}`;
+                    badge.className = 'balance-result-badge ' + (ehp >= c.min && ehp <= c.max ? 'badge-ok' : ehp < c.min ? 'badge-bad' : 'badge-warn');
+                }
+            });
+
+            renderMonsterList(); renderEditor(); updateAllCharts();
+            showToast(`자동 밸런싱 완료: ${adjustments}개 조정`);
+        }
+
+        function applyPreset() { renderAutoBalanceRows(); }
+
+        // ====================================================================
+        //  ANALYSIS CHARTS
+        // ====================================================================
+
+        function drawEHPChart() {
+            const canvas = document.getElementById('ehp-chart');
+            if (!canvas) return;
+            const ctx = canvas.getContext('2d');
+            const dpr = window.devicePixelRatio || 1;
+            canvas.width = canvas.offsetWidth * dpr; canvas.height = canvas.offsetHeight * dpr;
+            ctx.scale(dpr, dpr);
+            const W = canvas.offsetWidth, H = canvas.offsetHeight;
+            ctx.fillStyle = '#0d0d1a'; ctx.fillRect(0, 0, W, H);
+            const combatMonsters = Object.entries(monsterStats).filter(([id]) => id !== 'mineral_node').sort((a, b) => calcEHP(a[1]) - calcEHP(b[1]));
+            const maxEHP = Math.max(15, ...combatMonsters.map(([, m]) => calcEHP(m)));
+            const pad = { l: 110, r: 20, t: 15, b: 15 };
+            const chartW = W - pad.l - pad.r, chartH = H - pad.t - pad.b;
+            const barH = chartH / combatMonsters.length - 2;
+            combatMonsters.forEach(([id, m], i) => {
+                const ehp = calcEHP(m);
+                const y = pad.t + i * (chartH / combatMonsters.length);
+                const w = (ehp / maxEHP) * chartW;
+                const gradient = ctx.createLinearGradient(pad.l, 0, pad.l + w, 0);
+                gradient.addColorStop(0, m.color + '88'); gradient.addColorStop(1, m.color);
+                ctx.fillStyle = gradient; ctx.fillRect(pad.l, y, w, barH);
+                ctx.fillStyle = '#ccc'; ctx.font = '10px Inter'; ctx.textAlign = 'right';
+                ctx.fillText(m.name || id, pad.l - 6, y + barH / 2 + 3);
+                ctx.fillStyle = '#fff'; ctx.font = 'bold 10px JetBrains Mono'; ctx.textAlign = 'left';
+                ctx.fillText(ehp.toFixed(1), pad.l + w + 4, y + barH / 2 + 3);
+            });
+        }
+
+        function drawDifficultyChart() {
+            const canvas = document.getElementById('difficulty-chart');
+            if (!canvas) return;
+            const ctx = canvas.getContext('2d');
+            const dpr = window.devicePixelRatio || 1;
+            canvas.width = canvas.offsetWidth * dpr; canvas.height = canvas.offsetHeight * dpr;
+            ctx.scale(dpr, dpr);
+            const W = canvas.offsetWidth, H = canvas.offsetHeight;
+            ctx.fillStyle = '#0d0d1a'; ctx.fillRect(0, 0, W, H);
+            const pad = { l: 45, r: 20, t: 15, b: 30 };
+            const chartW = W - pad.l - pad.r, chartH = H - pad.t - pad.b;
+            const points = [];
+            for (let w = 1; w <= 20; w++) { const wd = getWaveDataAt(w); const avgEhp = calcWaveAvgEHP(wd); points.push({ wave: w, dps: avgEhp / wd.interval, ehp: avgEhp }); }
+            const maxDPS = Math.max(3, ...points.map(p => p.dps));
+            ctx.strokeStyle = 'rgba(255,255,255,0.06)'; ctx.lineWidth = 0.5;
+            for (let i = 0; i <= 4; i++) { const y = pad.t + (1 - i / 4) * chartH; ctx.beginPath(); ctx.moveTo(pad.l, y); ctx.lineTo(pad.l + chartW, y); ctx.stroke(); ctx.fillStyle = '#555'; ctx.font = '9px JetBrains Mono'; ctx.textAlign = 'right'; ctx.fillText((maxDPS * i / 4).toFixed(1), pad.l - 4, y + 3); }
+            ctx.fillStyle = '#555'; ctx.textAlign = 'center'; ctx.font = '9px JetBrains Mono';
+            points.forEach((p, i) => { const x = pad.l + (i / (points.length - 1)) * chartW; ctx.fillText(p.wave, x, pad.t + chartH + 14); });
+            ctx.beginPath(); ctx.strokeStyle = '#8a2be2'; ctx.lineWidth = 2;
+            points.forEach((p, i) => { const x = pad.l + (i / (points.length - 1)) * chartW; const y = pad.t + (1 - p.dps / maxDPS) * chartH; if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y); });
+            ctx.stroke();
+            points.forEach((p, i) => { const x = pad.l + (i / (points.length - 1)) * chartW; const y = pad.t + (1 - p.dps / maxDPS) * chartH; ctx.fillStyle = p.wave === 10 ? '#ffd700' : '#8a2be2'; ctx.beginPath(); ctx.arc(x, y, p.wave === 10 ? 5 : 3, 0, Math.PI * 2); ctx.fill(); });
+        }
+
+        function drawHeatmap() {
+            const canvas = document.getElementById('heatmap-chart');
+            if (!canvas) return;
+            const ctx = canvas.getContext('2d');
+            const dpr = window.devicePixelRatio || 1;
+            canvas.width = canvas.offsetWidth * dpr; canvas.height = canvas.offsetHeight * dpr;
+            ctx.scale(dpr, dpr);
+            const W = canvas.offsetWidth, H = canvas.offsetHeight;
+            ctx.fillStyle = '#0d0d1a'; ctx.fillRect(0, 0, W, H);
+            // Use all spawnable monsters that appear in wave data
+            const usedMonsters = [];
+            SPAWNABLE_MONSTERS.forEach(id => { if (waveData.some(wd => (wd.monsters[id] || 0) > 0)) usedMonsters.push(id); });
+            const waves = []; for (let w = 1; w <= 20; w++) waves.push(w);
+            const pad = { l: 80, r: 10, t: 10, b: 30 };
+            const cellW = (W - pad.l - pad.r) / waves.length;
+            const cellH = (H - pad.t - pad.b) / Math.max(usedMonsters.length, 1);
+            usedMonsters.forEach((mKey, mi) => {
+                const m = monsterStats[mKey]; if (!m) return;
+                waves.forEach((w, wi) => {
+                    const wd = getWaveDataAt(w);
+                    const presence = wd.monsters[mKey] || 0;
+                    const intensity = Math.min(1, presence / 60);
+                    const x = pad.l + wi * cellW, y = pad.t + mi * cellH;
+                    const r = Math.round(intensity * 200 + (1 - intensity) * 10);
+                    const g = Math.round(10);
+                    const b = Math.round((1 - intensity) * 100 + intensity * 30);
+                    ctx.fillStyle = `rgba(${r},${g},${b},${0.3 + intensity * 0.7})`;
+                    ctx.fillRect(x + 1, y + 1, cellW - 2, cellH - 2);
+                    if (intensity > 0.05) { ctx.fillStyle = intensity > 0.5 ? '#fff' : '#888'; ctx.font = '8px JetBrains Mono'; ctx.textAlign = 'center'; ctx.fillText(presence.toFixed(0) + '%', x + cellW / 2, y + cellH / 2 + 3); }
+                });
+                ctx.fillStyle = m?.color || '#888'; ctx.font = '9px Inter'; ctx.textAlign = 'right';
+                ctx.fillText(m?.name || mKey, pad.l - 4, pad.t + mi * cellH + cellH / 2 + 3);
+            });
+            ctx.fillStyle = '#555'; ctx.font = '8px JetBrains Mono'; ctx.textAlign = 'center';
+            waves.forEach((w, wi) => { ctx.fillText(`W${w}`, pad.l + wi * cellW + cellW / 2, pad.t + usedMonsters.length * cellH + 14); });
+        }
+
+        function drawDPSCurve() {
+            const canvas = document.getElementById('dps-curve-chart');
+            if (!canvas) return;
+            const ctx = canvas.getContext('2d');
+            const dpr = window.devicePixelRatio || 1;
+            canvas.width = canvas.offsetWidth * dpr; canvas.height = canvas.offsetHeight * dpr;
+            ctx.scale(dpr, dpr);
+            const W = canvas.offsetWidth, H = canvas.offsetHeight;
+            ctx.fillStyle = '#0d0d1a'; ctx.fillRect(0, 0, W, H);
+            const pad = { l: 45, r: 20, t: 15, b: 30 };
+            const chartW = W - pad.l - pad.r, chartH = H - pad.t - pad.b;
+            const points = [];
+            for (let w = 1; w <= 20; w++) { const wd = getWaveDataAt(w); const avgEhp = calcWaveAvgEHP(wd); points.push({ wave: w, dps: avgEhp / wd.interval, ehpSec: avgEhp / wd.interval }); }
+            const maxVal = Math.max(3, ...points.map(p => Math.max(p.dps, p.ehpSec)));
+            ctx.strokeStyle = 'rgba(255,255,255,0.06)';
+            for (let i = 0; i <= 4; i++) { const y = pad.t + (1 - i / 4) * chartH; ctx.beginPath(); ctx.moveTo(pad.l, y); ctx.lineTo(pad.l + chartW, y); ctx.stroke(); ctx.fillStyle = '#555'; ctx.font = '9px JetBrains Mono'; ctx.textAlign = 'right'; ctx.fillText((maxVal * i / 4).toFixed(1), pad.l - 4, y + 3); }
+            ctx.beginPath(); ctx.strokeStyle = '#8a2be2'; ctx.lineWidth = 2;
+            points.forEach((p, i) => { const x = pad.l + (i / (points.length - 1)) * chartW; const y = pad.t + (1 - p.dps / maxVal) * chartH; i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y); });
+            ctx.stroke();
+            ctx.beginPath(); ctx.strokeStyle = '#00b8d4'; ctx.lineWidth = 2; ctx.setLineDash([4, 4]);
+            points.forEach((p, i) => { const x = pad.l + (i / (points.length - 1)) * chartW; const y = pad.t + (1 - p.ehpSec / maxVal) * chartH; i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y); });
+            ctx.stroke(); ctx.setLineDash([]);
+            const bx = pad.l + (9 / (points.length - 1)) * chartW;
+            ctx.fillStyle = '#ffd700'; ctx.beginPath(); ctx.arc(bx, pad.t + chartH / 2, 6, 0, Math.PI * 2); ctx.fill();
+            ctx.font = 'bold 9px Orbitron'; ctx.textAlign = 'center'; ctx.fillText('BOSS', bx, pad.t + chartH / 2 - 10);
+            ctx.fillStyle = '#555'; ctx.font = '9px JetBrains Mono'; ctx.textAlign = 'center';
+            points.forEach((p, i) => { const x = pad.l + (i / (points.length - 1)) * chartW; ctx.fillText(p.wave, x, pad.t + chartH + 14); });
+        }
+
+        function updateAllCharts() {
+            drawEHPChart(); drawDifficultyChart(); drawHeatmap(); drawDPSCurve();
+            renderAllStatsTable(); renderWaveTable(); updateBalanceSummary();
+            drawCompositionAreaChart(); renderCompositionBars();
+        }
+
+        // ====================================================================
+        //  TABS
+        // ====================================================================
+
+        function switchTab(tab, btnEl) {
+            document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+            document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
+            document.getElementById('tab-' + tab).classList.add('active');
+            if (btnEl) btnEl.classList.add('active');
+            setTimeout(() => {
+                updateAllCharts();
+                if (tab === 'autobalance') renderAutoBalanceRows();
+                if (tab === 'waveeditor') renderWaveEditor();
+                if (tab === 'boxbalance') renderBoxBalance();
+            }, 50);
+        }
+
+        // ====================================================================
+        //  BOX BALANCE
+        // ====================================================================
+
+        function renderBoxBalance() {
+            const manager = document.getElementById('box-wave-manager');
+            const overridesList = document.getElementById('box-overrides-list');
+
+            // 1. Render Default Section
+            const defaultContainer = document.getElementById('box-weights-default');
+            defaultContainer.innerHTML = '';
+
+            // Update default inputs
+            const defaultInputs = manager.querySelectorAll('input[onchange^="updateBoxDefault"]');
+            defaultInputs[0].value = boxConfig.default.spawnInterval;
+            defaultInputs[1].value = boxConfig.default.spawnChance;
+            defaultInputs[2].value = boxConfig.default.rewardMultiplier;
+
+            renderWeightsGrid(defaultContainer, boxConfig.default.weights, (id, val) => {
+                boxConfig.default.weights[id] = parseFloat(val) || 0;
+                renderBoxDistribution();
+            });
+
+            // 2. Render Overrides
+            overridesList.innerHTML = '';
+            const sortedWaves = Object.keys(boxConfig.waveOverrides || {}).map(Number).sort((a, b) => a - b);
+
+            sortedWaves.forEach(waveNum => {
+                const override = boxConfig.waveOverrides[waveNum];
+                const card = document.createElement('div');
+                card.className = 'card';
+                card.style.borderLeft = '4px solid var(--primary)';
+                card.innerHTML = `
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+                <span style="font-weight:700; color:var(--primary);">WAVE ${waveNum} OVERRIDE</span>
+                <button class="btn btn-sm btn-danger" onclick="removeBoxWaveOverride(${waveNum})">삭제</button>
+            </div>
+            <div style="display:grid; grid-template-columns: repeat(3, 1fr); gap:12px; margin-bottom:15px;">
+                <div class="form-group">
+                    <label>스폰 주기 (ms)</label>
+                    <input type="number" value="${override.spawnInterval || ''}" placeholder="기본값 사용" onchange="updateBoxOverride(${waveNum}, 'spawnInterval', this.value)">
+                </div>
+                <div class="form-group">
+                    <label>스폰 확률 (0~1)</label>
+                    <input type="number" value="${override.spawnChance !== undefined ? override.spawnChance : ''}" placeholder="기본값 사용" step="0.1" onchange="updateBoxOverride(${waveNum}, 'spawnChance', this.value)">
+                </div>
+                <div class="form-group">
+                    <label>보상 배율 (x)</label>
+                    <input type="number" value="${override.rewardMultiplier !== undefined ? override.rewardMultiplier : ''}" placeholder="기본값 사용" step="0.1" onchange="updateBoxOverride(${waveNum}, 'rewardMultiplier', this.value)">
+                </div>
+            </div>
+            <div class="weights-grid-${waveNum}" style="display:grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap:8px;">
+            </div>
+        `;
+                overridesList.appendChild(card);
+
+                const weightsGrid = card.querySelector(`.weights-grid-${waveNum}`);
+                renderWeightsGrid(weightsGrid, override.weights || {}, (id, val) => {
+                    if (!override.weights) override.weights = {};
+                    override.weights[id] = parseFloat(val) || 0;
+                    renderBoxDistribution();
+                });
+            });
+
+            renderBoxDistribution();
+        }
+
+        function renderWeightsGrid(container, currentWeights, onChange) {
+            Object.keys(DEFAULT_BOX_CONFIG.default.weights).forEach(id => {
+                const info = BOX_UI_INFO[id] || { name: id, color: '#888' };
+                const weight = currentWeights[id] !== undefined ? currentWeights[id] : '';
+                const placeholder = currentWeights === boxConfig.default.weights ? '0' : '기존값';
+
+                const item = document.createElement('div');
+                item.style = 'display:flex; align-items:center; gap:8px; background:rgba(0,0,0,0.2); padding:4px 8px; border-radius:4px; font-size:0.7rem;';
+                item.innerHTML = `
+            <span style="color:${info.color}; flex:1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${info.name}</span>
+            <input type="number" style="width:50px; padding:2px; font-size:0.7rem;" value="${weight}" placeholder="${placeholder}" onchange="this.dispatchEvent(new CustomEvent('weightchange', {detail: this.value}))">
+        `;
+                item.querySelector('input').addEventListener('weightchange', (e) => onChange(id, e.detail));
+                container.appendChild(item);
+            });
+        }
+
+        function updateBoxDefault(key, val) {
+            boxConfig.default[key] = parseFloat(val);
+            showToast(`기본 설정 변경: ${key}=${val}`);
+            renderBoxDistribution();
+        }
+
+        function updateBoxOverride(waveNum, key, val) {
+            if (!boxConfig.waveOverrides[waveNum]) return;
+            if (val === '') {
+                delete boxConfig.waveOverrides[waveNum][key];
+            } else {
+                boxConfig.waveOverrides[waveNum][key] = parseFloat(val);
+            }
+            showToast(`Wave ${waveNum} 설정 변경: ${key}=${val}`);
+            renderBoxDistribution();
+        }
+
+        function addBoxWaveOverride() {
+            const waveNum = prompt('오버라이드를 적용할 웨이브 번호를 입력하세요:', '10');
+            if (!waveNum) return;
+            const w = parseInt(waveNum);
+            if (isNaN(w)) return;
+            if (boxConfig.waveOverrides[w]) {
+                alert('이미 해당 웨이브에 대한 설정이 존재합니다.');
+                return;
+            }
+            boxConfig.waveOverrides[w] = { weights: {} };
+            renderBoxBalance();
+            showToast(`Wave ${w} 오버라이드 추가됨`);
+        }
+
+        function removeBoxWaveOverride(waveNum) {
+            if (!confirm(`Wave ${waveNum} 오버라이드 설정을 삭제하시겠습니까?`)) return;
+            delete boxConfig.waveOverrides[waveNum];
+            renderBoxBalance();
+            showToast(`Wave ${waveNum} 오버라이드 삭제됨`);
+        }
+
+        function renderBoxDistribution() {
+            // Show distribution based on current mouse wave or a selected wave?
+            // For now, let's keep it showing the "Default" or "Most recent" view.
+            // In a more advanced version, we could add a "Preview Wave" slider.
+            const bar = document.getElementById('box-distribution-bar');
+            const legend = document.getElementById('box-distribution-legend');
+            bar.innerHTML = '';
+            legend.innerHTML = '';
+
+            // Simple preview of DEFAULT weights
+            const weights = boxConfig.default.weights;
+            const totalWeight = Object.values(weights).reduce((s, v) => s + v, 0) || 1;
+
+            Object.entries(weights).forEach(([id, weight]) => {
+                if (weight <= 0) return;
+                const info = BOX_UI_INFO[id] || { name: id, color: '#888' };
+                const pct = (weight / totalWeight * 100);
+
+                const seg = document.createElement('div');
+                seg.className = 'segment';
+                seg.style.width = pct + '%';
+                seg.style.background = info.color;
+                seg.title = `${info.name}: ${pct.toFixed(1)}%`;
+                bar.appendChild(seg);
+
+                legend.innerHTML += `<span class="legend-item"><span class="legend-swatch" style="background:${info.color}; width:8px; height:8px;"></span> ${info.name} (${pct.toFixed(1)}%)</span>`;
+            });
+        }
+
+        // ====================================================================
+        //  IMPORT / EXPORT / APPLY
+        // ====================================================================
+
+        // Export logic moved to consolidated section at top
+        function exportJSON() {
+            exportToJSON();
+        }
+
+        function importJSON() { document.getElementById('import-file').click(); }
+
+        // Duplicated handleImport removed
+
+        function applyToGame() {
+            let code = 'const MONSTER_STATS = {\n';
+            Object.entries(monsterStats).forEach(([id, m]) => {
+                const parts = [`hp: ${m.hp}`];
+                if (m.maxHp !== undefined) parts.push(`maxHp: ${m.maxHp}`);
+                parts.push(`radius: ${m.radius}`);
+                if (m.speedMult !== undefined && m.speedMult > 10) parts.push(`speed: ${m.speedMult}`);
+                else if (m.speedMult !== undefined) parts.push(`speedMult: ${m.speedMult}`);
+                code += `    '${id}': { ${parts.join(', ')} },\n`;
+            });
+            code += '};\n\n';
+
+            code += 'let SPECIAL_BOX_CONFIG = ' + JSON.stringify(boxConfig, null, 4) + ';';
+
+            navigator.clipboard.writeText(code).then(() => showToast('상수 코드가 클립보드에 복사되었습니다!')).catch(() => prompt('코드:', code));
+        }
+
+        function resetToDefaults() {
+            monsterStats = JSON.parse(JSON.stringify(DEFAULT_MONSTER_STATS));
+            waveData = JSON.parse(JSON.stringify(DEFAULT_WAVE_DATA));
+            boxConfig = JSON.parse(JSON.stringify(DEFAULT_BOX_CONFIG));
+            renderMonsterList(); renderEditor(); renderWaveEditor();
+            updateAllCharts(); renderAutoBalanceRows();
+            showToast('모든 값이 초기값으로 복원되었습니다');
+        }
+
+        async function loadAutoData() {
+            try {
+                const response = await fetch('03_monster_balance.json?t=' + Date.now());
+                if (!response.ok) {
+                    console.log('No existing 03_monster_balance.json found, starting with defaults.');
+                    return;
+                }
+                const data = await response.json();
+                if (data.monsterStats) monsterStats = data.monsterStats;
+                if (data.waveData) waveData = data.waveData;
+                if (data.boxConfig) boxConfig = data.boxConfig;
+                
+                showToast('기존 밸런스 데이터를 성공적으로 불러왔습니다!');
+                renderMonsterList();
+                renderAllStatsTable();
+                renderWaveTable();
+                updateAllCharts();
+            } catch (err) {
+                console.warn('Auto-load failed:', err);
+            }
+        }
+
+        // ====================================================================
+        //  INIT
+        // ====================================================================
+
+        window.addEventListener('load', () => {
+            // Initial render with defaults
+            renderMonsterList();
+            renderAllStatsTable();
+            renderWaveTable();
+            updateAllCharts();
+            
+            // Try to auto-load existing file
+            loadAutoData();
+        });
+
+        window.addEventListener('resize', () => updateAllCharts());
+    </script>
+
+</body>
+
+</html>

@@ -1,0 +1,482 @@
+{
+  "monsterStats": {
+    "red_t1": {
+      "hp": 1,
+      "maxHp": 1,
+      "radius": 35,
+      "speedMult": 1,
+      "color": "rgba(255, 0, 60, 0.4)",
+      "category": "basic",
+      "name": "T1 기본"
+    },
+    "red_t2": {
+      "hp": 2,
+      "maxHp": 2,
+      "radius": 38,
+      "speedMult": 0.9,
+      "color": "rgba(255, 0, 60, 0.4)",
+      "category": "basic",
+      "name": "T2 강화"
+    },
+    "red_t3": {
+      "hp": 3,
+      "maxHp": 3,
+      "radius": 42,
+      "speedMult": 0.8,
+      "color": "rgba(255, 0, 60, 0.4)",
+      "category": "basic",
+      "name": "T3 정예"
+    },
+    "red_t4": {
+      "hp": 4,
+      "maxHp": 4,
+      "radius": 46,
+      "speedMult": 0.7,
+      "color": "rgba(255, 0, 60, 0.4)",
+      "category": "basic",
+      "name": "T4 최상위"
+    },
+    "splitter": {
+      "hp": 1,
+      "maxHp": 3,
+      "radius": 60,
+      "speedMult": 0.6,
+      "color": "#00cc88",
+      "category": "special",
+      "name": "스플리터"
+    },
+    "blinker": {
+      "hp": 1,
+      "maxHp": 1,
+      "radius": 25,
+      "speedMult": 1.2,
+      "color": "#00aaff",
+      "category": "special",
+      "name": "블링커"
+    },
+    "tanker": {
+      "hp": 1,
+      "maxHp": 5,
+      "radius": 45,
+      "speedMult": 0.5,
+      "color": "#888888",
+      "category": "special",
+      "name": "탱커"
+    },
+    "summoner": {
+      "hp": 1,
+      "maxHp": 4,
+      "radius": 40,
+      "speedMult": 0.7,
+      "color": "#aa00ff",
+      "category": "special",
+      "name": "소환사"
+    },
+    "ghost_summoner": {
+      "hp": 20,
+      "maxHp": 20,
+      "radius": 50,
+      "speedMult": 0.45,
+      "color": "#6600cc",
+      "category": "boss",
+      "name": "고스트 마스터"
+    },
+    "shadow_ghost": {
+      "hp": 1,
+      "maxHp": 1,
+      "radius": 18,
+      "speedMult": 250,
+      "color": "#bb88ff",
+      "category": "special",
+      "name": "섀도우 고스트"
+    },
+    "zigzagger": {
+      "hp": 1,
+      "maxHp": 2,
+      "radius": 30,
+      "speedMult": 1.1,
+      "color": "#ffaa00",
+      "category": "special",
+      "name": "지그재그"
+    },
+    "parasite": {
+      "hp": 1,
+      "maxHp": 1,
+      "radius": 20,
+      "speedMult": 1.3,
+      "color": "#33ff33",
+      "category": "special",
+      "name": "기생충"
+    },
+    "phantom": {
+      "hp": 1,
+      "maxHp": 2,
+      "radius": 30,
+      "speedMult": 1.2,
+      "color": "#aaaaff",
+      "category": "special",
+      "name": "팬텀"
+    },
+    "magnetizer": {
+      "hp": 1,
+      "maxHp": 8,
+      "radius": 50,
+      "speedMult": 0.4,
+      "color": "#ff00ff",
+      "category": "special",
+      "name": "마그네틱"
+    },
+    "bomber": {
+      "hp": 1,
+      "maxHp": 2,
+      "radius": 28,
+      "speedMult": 0.2,
+      "color": "#ff6600",
+      "category": "special",
+      "name": "봄버"
+    },
+    "chameleon": {
+      "hp": 1,
+      "maxHp": 3,
+      "radius": 25,
+      "speedMult": 1,
+      "color": "#668866",
+      "category": "special",
+      "name": "카멜레온"
+    },
+    "anchor": {
+      "hp": 1,
+      "maxHp": 10,
+      "radius": 35,
+      "speedMult": 0,
+      "color": "#cccccc",
+      "category": "special",
+      "name": "앵커"
+    },
+    "incubator": {
+      "hp": 1,
+      "maxHp": 1,
+      "radius": 40,
+      "speedMult": 0.3,
+      "color": "#ff9944",
+      "category": "special",
+      "name": "인큐베이터"
+    },
+    "little_splitter": {
+      "hp": 1,
+      "maxHp": 1,
+      "radius": 25,
+      "speedMult": 1.3,
+      "color": "#00ffaa",
+      "category": "special",
+      "name": "작은 조각"
+    },
+    "golden_goblin": {
+      "hp": 1,
+      "maxHp": 1,
+      "radius": 7.5,
+      "speedMult": 250,
+      "color": "#ffd700",
+      "category": "special",
+      "name": "황금 고블린"
+    },
+    "scavenger": {
+      "hp": 1,
+      "maxHp": 2,
+      "radius": 22,
+      "speedMult": 0.42,
+      "color": "#996633",
+      "category": "special",
+      "name": "스캐빈저"
+    },
+    "mineral_node": {
+      "hp": 1,
+      "maxHp": 5000,
+      "radius": 60,
+      "speedMult": 0,
+      "color": "#ffd700",
+      "category": "boss",
+      "name": "광맥"
+    },
+    "gravitron3": {
+      "hp": 10,
+      "maxHp": 10,
+      "radius": 48,
+      "speedMult": 0.12,
+      "color": "#660099",
+      "category": "boss",
+      "name": "그라비트론 III"
+    },
+    "chrono_stalker": {
+      "hp": 12,
+      "maxHp": 12,
+      "radius": 25,
+      "speedMult": 0.8,
+      "color": "#c20059",
+      "category": "special",
+      "name": "크로노 스토커"
+    },
+    "titan_guard": {
+      "hp": 25,
+      "maxHp": 25,
+      "radius": 65,
+      "speedMult": 0.45,
+      "color": "#556677",
+      "category": "special",
+      "name": "티탄 가드"
+    },
+    "void_legion": {
+      "hp": 18,
+      "maxHp": 18,
+      "radius": 40,
+      "speedMult": 0.6,
+      "color": "#330088",
+      "category": "special",
+      "name": "보이드 리전"
+    },
+    "mirror_glass": {
+      "hp": 15,
+      "maxHp": 15,
+      "radius": 35,
+      "speedMult": 0.7,
+      "color": "#99ddff",
+      "category": "special",
+      "name": "미러 글래스"
+    },
+    "nebula_weaver": {
+      "hp": 14,
+      "maxHp": 14,
+      "radius": 30,
+      "speedMult": 0.9,
+      "color": "#aa77cc",
+      "category": "special",
+      "name": "네뷸라 위버"
+    },
+    "pulse_reactor": {
+      "hp": 10,
+      "maxHp": 10,
+      "radius": 32,
+      "speedMult": 1.1,
+      "color": "#ffcc00",
+      "category": "special",
+      "name": "펄스 리액터"
+    },
+    "gravity_anchor": {
+      "hp": 22,
+      "maxHp": 22,
+      "radius": 50,
+      "speedMult": 0.5,
+      "color": "#111111",
+      "category": "special",
+      "name": "그래비티 앵커"
+    },
+    "phase_shifter": {
+      "hp": 12,
+      "maxHp": 12,
+      "radius": 28,
+      "speedMult": 1.2,
+      "color": "#44ffff",
+      "category": "special",
+      "name": "페이즈 쉬프터"
+    },
+    "overclocker": {
+      "hp": 16,
+      "maxHp": 16,
+      "radius": 30,
+      "speedMult": 0.75,
+      "color": "#dd3300",
+      "category": "special",
+      "name": "오버클러커"
+    },
+    "obsidian_goliath": {
+      "hp": 30,
+      "maxHp": 30,
+      "radius": 55,
+      "speedMult": 0.35,
+      "color": "#222222",
+      "category": "boss",
+      "name": "옵시디언 골렘"
+    }
+  },
+  "waveData": [
+    {
+      "wave": 1,
+      "interval": 3,
+      "isBoss": false,
+      "monsters": {
+        "red_t1": 80,
+        "blue_t1": 10
+      }
+    },
+    {
+      "wave": 2,
+      "interval": 3,
+      "isBoss": false,
+      "monsters": {
+        "red_t1": 40,
+        "tanker": 30,
+        "blue_t1": 10
+      }
+    },
+    {
+      "wave": 3,
+      "interval": 3,
+      "isBoss": false,
+      "monsters": {
+        "red_t1": 50,
+        "tanker": 15,
+        "golden_goblin": 1,
+        "bomber": 10,
+        "blue_t1": 10
+      }
+    },
+    {
+      "wave": 4,
+      "interval": 3,
+      "isBoss": false,
+      "monsters": {
+        "red_t1": 40,
+        "red_t2": 20,
+        "tanker": 15,
+        "golden_goblin": 1,
+        "blue_t1": 10
+      }
+    },
+    {
+      "wave": 5,
+      "interval": 3,
+      "isBoss": false,
+      "monsters": {
+        "red_t1": 16,
+        "red_t2": 30,
+        "tanker": 15,
+        "gravitron1": 15,
+        "golden_goblin": 1,
+        "blue_t1": 10
+      }
+    },
+    {
+      "wave": 6,
+      "interval": 2.8,
+      "isBoss": false,
+      "monsters": {
+        "red_t2": 35,
+        "red_t3": 20,
+        "tanker": 15,
+        "blinker": 8,
+        "zigzagger": 8,
+        "golden_goblin": 1,
+        "red_t1": 16
+      }
+    },
+    {
+      "wave": 7,
+      "interval": 2.4,
+      "isBoss": false,
+      "monsters": {
+        "red_t2": 20,
+        "red_t3": 30,
+        "tanker": 10,
+        "splitter": 10,
+        "phantom": 10,
+        "golden_goblin": 1,
+        "red_t1": 16
+      }
+    },
+    {
+      "wave": 8,
+      "interval": 2.4,
+      "isBoss": false,
+      "monsters": {
+        "red_t2": 10,
+        "red_t3": 40,
+        "tanker": 10,
+        "summoner": 8,
+        "chameleon": 8,
+        "magnetizer": 5,
+        "golden_goblin": 1,
+        "red_t1": 16
+      }
+    },
+    {
+      "wave": 9,
+      "interval": 2.4,
+      "isBoss": false,
+      "monsters": {
+        "red_t3": 45,
+        "red_t4": 10,
+        "tanker": 15,
+        "bomber": 5,
+        "anchor": 5,
+        "golden_goblin": 1,
+        "red_t1": 16
+      }
+    },
+    {
+      "wave": 10,
+      "interval": 2.4,
+      "isBoss": true,
+      "monsters": {
+        "red_t3": 40,
+        "red_t4": 15,
+        "tanker": 15,
+        "golden_goblin": 1
+      }
+    },
+    {
+      "wave": 15,
+      "interval": 2.4,
+      "isBoss": false,
+      "monsters": {
+        "red_t3": 25,
+        "red_t4": 20,
+        "tanker": 10,
+        "splitter": 10,
+        "magnetizer": 5,
+        "summoner": 5,
+        "golden_goblin": 1
+      }
+    },
+    {
+      "wave": 20,
+      "interval": 2.4,
+      "isBoss": false,
+      "monsters": {
+        "red_t3": 15,
+        "red_t4": 25,
+        "tanker": 10,
+        "gravitron1": 5,
+        "summoner": 5,
+        "chameleon": 5,
+        "scavenger": 5,
+        "golden_goblin": 1
+      }
+    }
+  ],
+  "boxConfig": {
+    "default": {
+      "spawnInterval": 30000,
+      "spawnChance": 1,
+      "rewardMultiplier": 1,
+      "weights": {
+        "explosive_box": 10,
+        "vault_box": 10,
+        "emp_box": 10,
+        "repair_box": 10,
+        "gravity_box": 10,
+        "freezing_box": 10,
+        "boost_box": 10,
+        "ether_box": 10,
+        "satellite_box": 10,
+        "mimic_box": 0,
+        "alarm_box": 0,
+        "toxic_box": 0,
+        "auto_weapon_core": 2,
+        "magnet_item": 3
+      }
+    },
+    "waveOverrides": {}
+  },
+  "exportedAt": "2026-04-19T06:59:11.054Z",
+  "tool": "Nodebuster Balance Lab v2"
+}

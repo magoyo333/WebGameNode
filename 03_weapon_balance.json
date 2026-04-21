@@ -1,0 +1,315 @@
+{
+  "shopItems": {
+    "maxHpUp": {
+      "name": "티타늄 선체",
+      "icon": "🛡️",
+      "desc": "레벨당 타워 최대 체력을 20 증가시킵니다.",
+      "currency": "gold",
+      "basePrice": 100,
+      "multiplier": 1.5,
+      "maxLevel": 10,
+      "requiredLevel": 20
+    },
+    "passiveRegen": {
+      "name": "나노봇 군단",
+      "icon": "🔧",
+      "desc": "레벨당 5초마다 1 HP를 자동으로 회복합니다.",
+      "currency": "gold",
+      "basePrice": 500,
+      "multiplier": 2,
+      "maxLevel": 5,
+      "requiredLevel": 20
+    },
+    "shardDropRate": {
+      "name": "양자 스캐너",
+      "icon": "🔮",
+      "desc": "미네랄 노드를 발견할 기본 확률이 증가합니다.",
+      "currency": "shards",
+      "basePrice": 10,
+      "multiplier": 2.5,
+      "maxLevel": 3,
+      "requiredLevel": 20
+    },
+    "bossDamage": {
+      "name": "코어 피어서",
+      "icon": "💥",
+      "desc": "보스와 도망치는 노드에게 레벨당 5%의 추가 데미지를 입힙니다.",
+      "currency": "shards",
+      "basePrice": 15,
+      "multiplier": 2,
+      "maxLevel": 5,
+      "requiredLevel": 20
+    },
+    "jewelBox": {
+      "name": "의문의 쥬얼 상자",
+      "icon": "🎁",
+      "desc": "궁극기 스킬을 강화하는 무작위 쥬얼이 들어있습니다.",
+      "currency": "gold",
+      "basePrice": 5000,
+      "multiplier": 1,
+      "maxLevel": 999,
+      "requiredLevel": 20
+    },
+    "pulseRepeater": {
+      "name": "펄스 리피터",
+      "icon": "⚡",
+      "desc": "[1번 무기] 하이브리드 펄스 무기입니다. 마우스를 올려 사격하며, 자동 사격으로 업그레이드 가능합니다.",
+      "currency": "gold",
+      "basePrice": 5000,
+      "multiplier": 1,
+      "maxLevel": 1,
+      "unlockId": "pulseRepeater",
+      "requiredLevel": 10
+    },
+    "autoBlaster": {
+      "name": "오토 블래스터",
+      "icon": "🔫",
+      "desc": "표준 자동 블래스터입니다. 커서 방향으로 탄환을 발사합니다.",
+      "currency": "gold",
+      "basePrice": 10000,
+      "multiplier": 1,
+      "maxLevel": 1,
+      "unlockId": "autoBlaster",
+      "requiredLevel": 10
+    },
+    "dualBow": {
+      "name": "트윈 스트라이커",
+      "icon": "🏹",
+      "desc": "이중 충전 게이지를 가진 고급 활입니다.",
+      "currency": "gold",
+      "basePrice": 25000,
+      "multiplier": 1,
+      "maxLevel": 1,
+      "unlockId": "dualBow",
+      "requiredLevel": 5
+    },
+    "dualBowToggle": {
+      "name": "트윈 스트라이커 (토글)",
+      "icon": "🏹",
+      "desc": "트윈 스트라이커와 동일하지만 조작 방식이 다릅니다: 한 번 클릭하면 충전, 다시 클릭하면 발사합니다.",
+      "currency": "gold",
+      "basePrice": 25000,
+      "multiplier": 1,
+      "maxLevel": 1,
+      "unlockId": "dualBowToggle",
+      "requiredLevel": 5
+    },
+    "dualTrigger": {
+      "name": "듀얼 트리거",
+      "icon": "🔫",
+      "desc": "이중 총신 블래스터입니다. 정밀 사격(Precision)과 연사(Overclock) 모드를 오갑니다.",
+      "currency": "gold",
+      "basePrice": 500,
+      "multiplier": 1,
+      "maxLevel": 1,
+      "unlockId": "dualTrigger",
+      "requiredLevel": 2
+    },
+    "dualTriggerToggle": {
+      "name": "듀얼 트리거 (토글)",
+      "icon": "🔫",
+      "desc": "트리거 조작 방식이 토글로 변경됩니다: 한 번 클릭으로 충전 시작, 다시 클릭으로 발사.",
+      "currency": "gold",
+      "basePrice": 500,
+      "multiplier": 1,
+      "maxLevel": 1,
+      "unlockId": "dualTriggerToggle",
+      "requiredLevel": 1
+    },
+    "quickBow": {
+      "name": "퀘 보우",
+      "icon": "🏹",
+      "desc": "빠른 연사가 가능한 경량 활입니다.",
+      "currency": "gold",
+      "basePrice": 3000,
+      "multiplier": 1,
+      "maxLevel": 1,
+      "unlockId": "quickBow",
+      "requiredLevel": 2
+    },
+    "testBlaster": {
+      "name": "테스트 블래스터",
+      "icon": "⚡",
+      "desc": "고속 실험용 테스트 블래스터입니다.",
+      "currency": "gold",
+      "basePrice": 50000,
+      "multiplier": 1,
+      "maxLevel": 1,
+      "unlockId": "testBlaster",
+      "requiredLevel": 5
+    },
+    "plasmaGrenade": {
+      "name": "플라즈마 유탄 발사기",
+      "icon": "💣",
+      "desc": "목표 지점에 도달 시 범위 데미지를 입히는 폭발물을 발사합니다.",
+      "currency": "gold",
+      "basePrice": 80000,
+      "multiplier": 1,
+      "maxLevel": 1,
+      "unlockId": "plasmaGrenade",
+      "requiredLevel": 10
+    },
+    "teslaArc": {
+      "name": "테슬라 아크",
+      "icon": "🔗",
+      "desc": "여러 목표 사이에 튕기는 연쇄 번개를 발사합니다.",
+      "currency": "gold",
+      "basePrice": 120000,
+      "multiplier": 1,
+      "maxLevel": 1,
+      "unlockId": "teslaArc",
+      "requiredLevel": 10
+    },
+    "meteorStrike": {
+      "name": "메테오 스트라이크",
+      "icon": "☄️",
+      "desc": "거대한 궤도 공격을 요청합니다. 착탄까지 지연 시간이 있습니다.",
+      "currency": "gold",
+      "basePrice": 200000,
+      "multiplier": 1,
+      "maxLevel": 1,
+      "unlockId": "meteorStrike",
+      "requiredLevel": 10
+    },
+    "flickRevolver": {
+      "name": "플릭 리볼버",
+      "icon": "🎯",
+      "desc": "타워에 마우스를 올려 장전하고, 적을 직접 클릭해 공격하는 에임 연습용 리볼버입니다.",
+      "currency": "gold",
+      "basePrice": 300000,
+      "multiplier": 1,
+      "maxLevel": 1,
+      "unlockId": "flickRevolver",
+      "requiredLevel": 15
+    },
+    "homingBurst": {
+      "name": "호밍 버스트",
+      "icon": "🎯",
+      "desc": "적을 추적하는 유도탄을 연사합니다.",
+      "currency": "gold",
+      "basePrice": 400000,
+      "multiplier": 1,
+      "maxLevel": 1,
+      "unlockId": "homingBurst",
+      "requiredLevel": 15
+    },
+    "chainSawChakram": {
+      "name": "체인 소우 처크람",
+      "icon": "🛡️",
+      "desc": "회전하며 적을 베는 처크람을 던집니다.",
+      "currency": "gold",
+      "basePrice": 500000,
+      "multiplier": 1,
+      "maxLevel": 1,
+      "unlockId": "chainSawChakram",
+      "requiredLevel": 20
+    }
+  },
+  "unlockConditions": {
+    "autoBlaster": {
+      "type": "wave",
+      "value": 1,
+      "name": "오토 블래스터"
+    },
+    "dualTrigger": {
+      "type": "level",
+      "value": 3,
+      "name": "듀얼 트리거"
+    },
+    "dualBow": {
+      "type": "level",
+      "value": 7,
+      "name": "트윈 스트라이커"
+    },
+    "plasmaGrenade": {
+      "type": "level",
+      "value": 10,
+      "name": "플라즈마 유탄 발사기"
+    },
+    "homingBurst": {
+      "type": "wave",
+      "value": 50,
+      "name": "호밍 버스트"
+    },
+    "chainSawChakram": {
+      "type": "wave",
+      "value": 55,
+      "name": "체인 소우 처크람"
+    }
+  },
+  "skills": {
+    "HPUp": {
+      "name": "HEALTH BOOST",
+      "baseCost": 1,
+      "maxLevel": 5
+    },
+    "BulletAP": {
+      "name": "공격력 강화",
+      "baseCost": 2,
+      "maxLevel": 4
+    },
+    "WinCondReduction": {
+      "name": "승리 조건 완화",
+      "baseCost": 2,
+      "maxLevel": 5
+    },
+    "SpawnInterval": {
+      "name": "스폰 간격 조절",
+      "baseCost": 2,
+      "maxLevel": 20
+    },
+    "LuckyMining1": {
+      "name": "행운의 채굴 I",
+      "baseCost": 1,
+      "maxLevel": 20
+    },
+    "ScholarLuck1": {
+      "name": "학자의 행운 I",
+      "baseCost": 1,
+      "maxLevel": 20
+    }
+  },
+  "materials": {
+    "circuit_board": {
+      "name": "회로 기판",
+      "icon": "📟",
+      "color": "#00ffcc",
+      "description": "기초 전자 부품입니다."
+    },
+    "nano_motor": {
+      "name": "나노 모터",
+      "icon": "⚙️",
+      "color": "#ffaa00",
+      "description": "정밀 구동 핵심 부품입니다."
+    },
+    "hardened_shell": {
+      "name": "강화 장갑판",
+      "icon": "🛡️",
+      "color": "#aaaaaa",
+      "description": "튼튼한 방어용 재질입니다."
+    }
+  },
+  "monsterDrops": {
+    "blue_t1": [
+      {
+        "type": "material",
+        "id": "circuit_board",
+        "chance": 0.15
+      }
+    ],
+    "tanker": [
+      {
+        "type": "material",
+        "id": "hardened_shell",
+        "chance": 0.2
+      }
+    ],
+    "red_t3": [
+      {
+        "type": "material",
+        "id": "nano_motor",
+        "chance": 0.05
+      }
+    ]
+  }
+}

@@ -1,0 +1,747 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <title>Nodebuster | Weapon & Shop Management Tool</title>
+    <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700&family=Inter:wght@300;400;600&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --bg-color: #0a0a12;
+            --panel-bg: #161625;
+            --accent-color: #00ffff;
+            --text-main: #e0e0e0;
+            --text-dim: #a0a0b0;
+            --border-color: #2a2a40;
+            --input-bg: #1d1d30;
+            --success: #32cd32;
+            --warning: #ffaa00;
+        }
+
+        * { box-sizing: border-box; }
+        body {
+            background: var(--bg-color);
+            color: var(--text-main);
+            font-family: 'Inter', sans-serif;
+            margin: 0;
+            padding: 20px;
+            display: flex;
+            flex-direction: column;
+            gap: 20px;
+        }
+
+        header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 10px 20px;
+            background: var(--panel-bg);
+            border-radius: 8px;
+            border: 1px solid var(--border-color);
+        }
+
+        h1 {
+            font-family: 'Orbitron', sans-serif;
+            font-size: 1.5rem;
+            color: var(--accent-color);
+            margin: 0;
+            text-transform: uppercase;
+            letter-spacing: 2px;
+        }
+
+        .tab-container {
+            display: flex;
+            gap: 10px;
+        }
+
+        .tab-btn {
+            background: transparent;
+            border: 1px solid var(--border-color);
+            color: var(--text-dim);
+            padding: 8px 16px;
+            border-radius: 4px;
+            cursor: pointer;
+            font-family: 'Orbitron', sans-serif;
+            font-size: 0.8rem;
+            transition: all 0.2s;
+        }
+
+        .tab-btn.active {
+            background: var(--accent-color);
+            color: #000;
+            border-color: var(--accent-color);
+        }
+
+        main {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(450px, 1fr));
+            gap: 20px;
+        }
+
+        .card {
+            background: var(--panel-bg);
+            border: 1px solid var(--border-color);
+            border-radius: 12px;
+            padding: 20px;
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+            position: relative;
+        }
+
+        .card-header {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            border-bottom: 1px solid var(--border-color);
+            padding-bottom: 10px;
+        }
+
+        .card-icon { font-size: 1.5rem; }
+        .card-title {
+            font-family: 'Orbitron', sans-serif;
+            font-weight: bold;
+            flex: 1;
+        }
+
+        .form-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 10px;
+        }
+
+        .form-group {
+            display: flex;
+            flex-direction: column;
+            gap: 5px;
+        }
+
+        label {
+            font-size: 0.75rem;
+            color: var(--text-dim);
+            text-transform: uppercase;
+        }
+
+        input, select, textarea {
+            background: var(--input-bg);
+            border: 1px solid var(--border-color);
+            color: #fff;
+            padding: 8px;
+            border-radius: 4px;
+            font-family: 'Inter', sans-serif;
+        }
+
+        textarea { height: 60px; resize: none; }
+
+        .btn-save {
+            background: var(--accent-color);
+            color: #000;
+            font-family: 'Orbitron', sans-serif;
+            font-weight: bold;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 6px;
+            cursor: pointer;
+            box-shadow: 0 0 15px rgba(0, 255, 255, 0.2);
+            transition: all 0.2s;
+        }
+        .btn-save:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 0 25px rgba(0, 255, 255, 0.4);
+        }
+
+        .unlock-layout {
+            display: grid;
+            grid-template-columns: 240px 1fr;
+            gap: 20px;
+            align-items: flex-start;
+            grid-column: 1 / -1;
+        }
+
+        .unlock-sidebar {
+            background: var(--panel-bg);
+            border: 1px solid var(--border-color);
+            border-radius: 12px;
+            padding: 15px;
+            position: sticky;
+            top: 20px;
+            max-height: calc(100vh - 120px);
+            overflow-y: auto;
+        }
+
+        .unlock-sidebar h3 {
+            font-family: 'Orbitron', sans-serif;
+            font-size: 0.9rem;
+            margin-top: 0;
+            margin-bottom: 15px;
+            color: var(--accent-color);
+            border-bottom: 1px solid var(--border-color);
+            padding-bottom: 10px;
+        }
+
+        .toc-list {
+            list-style: none;
+            padding: 0;
+            margin: 0;
+            display: flex;
+            flex-direction: column;
+            gap: 5px;
+        }
+
+        .toc-item {
+            color: var(--text-dim);
+            font-size: 0.85rem;
+            padding: 8px 12px;
+            border-radius: 4px;
+            cursor: pointer;
+            transition: all 0.2s;
+            text-decoration: none;
+            display: block;
+        }
+
+        .toc-item:hover {
+            background: rgba(0, 255, 255, 0.05);
+            color: var(--accent-color);
+        }
+
+        .group-section {
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+            margin-bottom: 40px;
+        }
+
+        .group-title {
+            font-family: 'Orbitron', sans-serif;
+            font-size: 1.1rem;
+            color: var(--text-main);
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            padding-bottom: 5px;
+            border-bottom: 2px solid var(--border-color);
+        }
+
+        .group-title::before {
+            content: '>';
+            color: var(--accent-color);
+        }
+
+        .group-cards {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(400px, 1fr));
+            gap: 15px;
+        }
+
+        .group-select {
+            background: var(--input-bg);
+            border: 1px solid var(--border-color);
+            color: var(--accent-color);
+            font-size: 0.75rem;
+            padding: 4px;
+            border-radius: 4px;
+        }
+
+        /* ===== DATA TABLE ===== */
+        .data-table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 0.85rem;
+            background: var(--panel-bg);
+            border-radius: 8px;
+            border: 1px solid var(--border-color);
+        }
+        .data-table th {
+            text-align: left;
+            padding: 10px 12px;
+            font-family: 'Orbitron', sans-serif;
+            font-size: 0.75rem;
+            color: var(--text-dim);
+            background: rgba(0, 0, 0, 0.3);
+            border-bottom: 1px solid var(--border-color);
+            text-transform: uppercase;
+            position: sticky;
+            top: 0;
+            z-index: 10;
+        }
+        .data-table td {
+            padding: 6px 10px;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.03);
+            vertical-align: middle;
+        }
+        .data-table tr:hover td {
+            background: rgba(0, 255, 255, 0.05);
+        }
+        .data-table input, .data-table select {
+            width: 100%;
+            padding: 5px 8px;
+            background: transparent;
+            border: 1px solid transparent;
+            color: var(--text-main);
+            border-radius: 4px;
+            transition: all 0.2s;
+            font-size: 0.8rem;
+        }
+        .data-table input:focus, .data-table select:focus {
+            background: var(--input-bg);
+            border-color: var(--accent-color);
+            outline: none;
+        }
+        .data-table input:hover, .data-table select:hover {
+            border-color: rgba(255, 255, 255, 0.1);
+        }
+        .group-header-row td {
+            background: rgba(0, 0, 0, 0.2);
+            font-family: 'Orbitron', sans-serif;
+            color: var(--accent-color);
+            font-weight: bold;
+            padding-top: 15px;
+        }
+
+        .btn-add {
+            background: transparent;
+            border: 1px dashed var(--accent-color);
+            color: var(--accent-color);
+            padding: 15px;
+            border-radius: 8px;
+            cursor: pointer;
+            font-family: 'Orbitron', sans-serif;
+            transition: all 0.2s;
+        }
+
+        .btn-add:hover { background: rgba(0, 255, 255, 0.05); }
+
+        .toast {
+            position: fixed;
+            bottom: 20px;
+            right: 20px;
+            background: var(--success);
+            color: #000;
+            padding: 12px 24px;
+            border-radius: 4px;
+            font-weight: bold;
+            display: none;
+            z-index: 1000;
+        }
+
+        /* Responsive */
+        @media (max-width: 600px) {
+            main { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+
+<header>
+    <h1>Weapon & Shop Control</h1>
+    <div class="tab-container" id="main-tabs" style="display:none;">
+        <button class="tab-btn active" onclick="showTab('shop')">Shop Items</button>
+        <button class="tab-btn" onclick="showTab('skills')">Skills</button>
+        <button class="tab-btn" onclick="showTab('unlocks')">Unlocks</button>
+        <button class="tab-btn" onclick="showTab('materials')">Materials</button>
+    </div>
+    <div id="loader-controls">
+        <input type="file" id="file-input" style="display:none;" onchange="handleFileUpload(event)">
+        <button class="btn-save" style="background:#444; color:#fff;" onclick="document.getElementById('file-input').click()">Load JSON File</button>
+    </div>
+    <button class="btn-save" id="export-btn" style="display:none;" onclick="exportJSON()">Export JSON</button>
+</header>
+
+<main id="content-area">
+    <div class="card" style="grid-column: 1 / -1; text-align: center; padding: 40px;">
+        <h2 style="font-family:Orbitron;">데이터를 불러와주세요</h2>
+        <p style="color:var(--text-dim);">브라우저 보안 정책상 JSON 파일을 수동으로 선택해야 합니다.</p>
+        <button class="btn-save" onclick="document.getElementById('file-input').click()">03_weapon_balance.json 선택하기</button>
+        <div style="margin-top:20px;">
+            <details>
+                <summary style="cursor:pointer; color:var(--accent-color);">또는 JSON 전문 붙여넣기</summary>
+                <textarea id="paste-area" style="width:100%; height:200px; margin-top:10px; background:#000;" placeholder='{"shopItems": ...}'></textarea>
+                <button class="tab-btn" style="margin-top:10px; width:100%;" onclick="handlePaste()">데이터 적용하기</button>
+            </details>
+        </div>
+    </div>
+</main>
+
+<div id="toast" class="toast">JSON Exported!</div>
+
+<script>
+    let rawData = null;
+    let currentTab = 'shop';
+
+    function handleFileUpload(event) {
+        const file = event.target.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = (e) => {
+            try {
+                rawData = JSON.parse(e.target.result);
+                initUI();
+            } catch (err) {
+                alert("JSON 파싱 오류! 올바른 파일을 선택해주세요.");
+            }
+        };
+        reader.readAsText(file);
+    }
+
+    function handlePaste() {
+        const text = document.getElementById('paste-area').value;
+        try {
+            rawData = JSON.parse(text);
+            initUI();
+        } catch (err) {
+            alert("JSON 형식이 올바르지 않습니다.");
+        }
+    }
+
+    function initUI() {
+        document.getElementById('main-tabs').style.display = 'flex';
+        document.getElementById('export-btn').style.display = 'block';
+        document.getElementById('loader-controls').style.display = 'block';
+        render();
+    }
+
+    async function loadFromFetch() {
+        try {
+            const response = await fetch('03_weapon_balance.json');
+            if (!response.ok) throw new Error('Not found');
+            rawData = await response.json();
+            initUI();
+        } catch (err) {
+            console.log("Auto-load blocked (likely local file). Waiting for manual input.");
+        }
+    }
+
+    function showTab(tab) {
+        currentTab = tab;
+        document.querySelectorAll('.tab-btn').forEach(btn => btn.classList.remove('active'));
+        event.target.classList.add('active');
+        render();
+    }
+
+    function render() {
+        const area = document.getElementById('content-area');
+        area.innerHTML = '';
+
+        if (currentTab === 'shop') {
+            area.style.display = 'block';
+            renderShopSection(area);
+        } else if (currentTab === 'skills') {
+            area.style.display = 'grid';
+            Object.entries(rawData.skills).forEach(([id, skill]) => {
+                area.appendChild(createSkillCard(id, skill));
+            });
+        } else if (currentTab === 'unlocks') {
+            area.style.display = 'block';
+            renderUnlockSection(area);
+        } else if (currentTab === 'materials') {
+            area.style.display = 'grid';
+            Object.entries(rawData.materials).forEach(([id, mat]) => {
+                area.appendChild(createMaterialCard(id, mat));
+            });
+        }
+    }
+
+    function renderShopSection(container) {
+        const layout = document.createElement('div');
+        layout.className = 'unlock-layout';
+
+        // 1. Group Data by Required Level
+        const groups = {};
+        Object.entries(rawData.shopItems).forEach(([id, item]) => {
+            const lvl = item.requiredLevel || 0;
+            const g = `Level ${lvl}+`;
+            if (!groups[g]) groups[g] = [];
+            groups[g].push({ id, ...item, _sortLvl: lvl });
+        });
+
+        // 2. Sidebar (TOC)
+        const sidebar = document.createElement('aside');
+        sidebar.className = 'unlock-sidebar';
+        sidebar.innerHTML = `
+            <h3>레벨별 상점 목차</h3>
+            <div class="toc-list" id="toc-list"></div>
+        `;
+        layout.appendChild(sidebar);
+
+        // 3. Main Area (Table)
+        const mainArea = document.createElement('div');
+        mainArea.style.overflowX = 'auto';
+
+        const table = document.createElement('table');
+        table.className = 'data-table';
+        table.innerHTML = `
+            <thead>
+                <tr>
+                    <th style="width:20%">이름 (ID) / 분류</th>
+                    <th style="width:15%">기본 가격</th>
+                    <th style="width:15%">화폐</th>
+                    <th style="width:10%">요구 레벨</th>
+                    <th style="width:10%">최대 레벨</th>
+                    <th style="width:30%">설명</th>
+                </tr>
+            </thead>
+            <tbody></tbody>
+        `;
+        const tbody = table.querySelector('tbody');
+
+        // Sort groups by required level numerically
+        const sortedGroups = Object.keys(groups).sort((a, b) => groups[a][0]._sortLvl - groups[b][0]._sortLvl);
+
+        sortedGroups.forEach(groupName => {
+            const groupAnchor = 'group-shop-' + groupName.replace(/\s+|\+/g, '-');
+            
+            // Add to TOC
+            const tocItem = document.createElement('a');
+            tocItem.className = 'toc-item';
+            tocItem.href = '#' + groupAnchor;
+            tocItem.textContent = groupName;
+            tocItem.onclick = (e) => {
+                e.preventDefault();
+                const target = document.getElementById(groupAnchor);
+                if(target) target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            };
+            sidebar.querySelector('#toc-list').appendChild(tocItem);
+
+            // Group Header Row
+            const trHeader = document.createElement('tr');
+            trHeader.className = 'group-header-row';
+            trHeader.id = groupAnchor;
+            trHeader.innerHTML = `<td colspan="6">> ${groupName} <span style="font-size:0.7rem; color:var(--text-dim);">(${groups[groupName].length} items)</span></td>`;
+            tbody.appendChild(trHeader);
+
+            // Group Items
+            groups[groupName].forEach(item => {
+                const tr = document.createElement('tr');
+
+                tr.innerHTML = `
+                    <td>
+                        <strong style="color:var(--text-main); font-size:0.9rem;">${item.icon} ${item.name}</strong><br>
+                        <small style="color:var(--text-dim); font-size:0.75rem;">${item.id}</small>
+                    </td>
+                    <td>
+                        <input type="number" value="${item.basePrice}" onchange="update('shopItems', '${item.id}', 'basePrice', this.value)">
+                    </td>
+                    <td>
+                        <select onchange="update('shopItems', '${item.id}', 'currency', this.value)">
+                            <option value="gold" ${item.currency==='gold'?'selected':''}>GOLD</option>
+                            <option value="shards" ${item.currency==='shards'?'selected':''}>SHARDS</option>
+                        </select>
+                    </td>
+                    <td>
+                        <input type="number" value="${item.requiredLevel || 0}" onchange="update('shopItems', '${item.id}', 'requiredLevel', this.value); render();">
+                    </td>
+                    <td>
+                        <input type="number" value="${item.maxLevel}" onchange="update('shopItems', '${item.id}', 'maxLevel', this.value)">
+                    </td>
+                    <td>
+                        <input type="text" value="${item.desc}" onchange="update('shopItems', '${item.id}', 'desc', this.value)">
+                    </td>
+                `;
+                tbody.appendChild(tr);
+            });
+        });
+
+        mainArea.appendChild(table);
+        layout.appendChild(mainArea);
+        container.appendChild(layout);
+    }
+
+    function renderUnlockSection(container) {
+        const layout = document.createElement('div');
+        layout.className = 'unlock-layout';
+
+        // 1. Group Data
+        const groups = {};
+        Object.entries(rawData.unlockConditions).forEach(([id, cond]) => {
+            const g = cond.group || '기타';
+            if (!groups[g]) groups[g] = [];
+            groups[g].push({ id, ...cond });
+        });
+
+        // 2. Sidebar (TOC)
+        const sidebar = document.createElement('aside');
+        sidebar.className = 'unlock-sidebar';
+        sidebar.innerHTML = `
+            <h3>그룹 목차</h3>
+            <div class="toc-list" id="toc-list"></div>
+            <hr style="border:0; border-top:1px solid var(--border-color); margin:15px 0;">
+            <button class="btn-add" style="width:100%; padding:8px; font-size:0.75rem;" onclick="addNewGroup()">+ 새 그룹 추가</button>
+        `;
+        layout.appendChild(sidebar);
+
+        // 3. Main Area (Table)
+        const mainArea = document.createElement('div');
+        mainArea.style.overflowX = 'auto';
+
+        const table = document.createElement('table');
+        table.className = 'data-table';
+        table.innerHTML = `
+            <thead>
+                <tr>
+                    <th style="width:25%">이름 (ID)</th>
+                    <th style="width:20%">조건 타입</th>
+                    <th style="width:20%">요구치</th>
+                    <th style="width:20%">그룹 설정</th>
+                </tr>
+            </thead>
+            <tbody></tbody>
+        `;
+        const tbody = table.querySelector('tbody');
+
+        const allGroupsSet = new Set(['기타']);
+        Object.keys(groups).forEach(g => allGroupsSet.add(g));
+        const allGroupsList = Array.from(allGroupsSet);
+
+        Object.keys(groups).sort().forEach(groupName => {
+            const groupAnchor = 'group-' + groupName.replace(/\s+/g, '-');
+            
+            // Add to TOC
+            const tocItem = document.createElement('a');
+            tocItem.className = 'toc-item';
+            tocItem.href = '#' + groupAnchor;
+            tocItem.textContent = groupName;
+            tocItem.onclick = (e) => {
+                e.preventDefault();
+                const target = document.getElementById(groupAnchor);
+                if(target) target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            };
+            sidebar.querySelector('#toc-list').appendChild(tocItem);
+
+            // Group Header Row
+            const trHeader = document.createElement('tr');
+            trHeader.className = 'group-header-row';
+            trHeader.id = groupAnchor;
+            trHeader.innerHTML = `<td colspan="4">> ${groupName} <span style="font-size:0.7rem; color:var(--text-dim);">(${groups[groupName].length} items)</span></td>`;
+            tbody.appendChild(trHeader);
+
+            // Group Items
+            groups[groupName].forEach(cond => {
+                const tr = document.createElement('tr');
+                
+                const groupOptions = allGroupsList.map(g => `<option value="${g}" ${cond.group===g?'selected':''}>${g}</option>`).join('');
+
+                tr.innerHTML = `
+                    <td>
+                        <strong style="color:var(--text-main); font-size:0.9rem;">${cond.name}</strong><br>
+                        <small style="color:var(--text-dim); font-size:0.75rem;">${cond.id}</small>
+                    </td>
+                    <td>
+                        <select onchange="update('unlockConditions', '${cond.id}', 'type', this.value)">
+                            <option value="wave" ${cond.type==='wave'?'selected':''}>Wave Count</option>
+                            <option value="level" ${cond.type==='level'?'selected':''}>Player Level</option>
+                        </select>
+                    </td>
+                    <td>
+                        <input type="number" value="${cond.value}" onchange="update('unlockConditions', '${cond.id}', 'value', this.value)">
+                    </td>
+                    <td>
+                        <select class="group-select" onchange="handleGroupChange('${cond.id}', this)">
+                            ${groupOptions}
+                            <option value="__new__">+ 새 그룹...</option>
+                        </select>
+                    </td>
+                `;
+                tbody.appendChild(tr);
+            });
+        });
+
+        mainArea.appendChild(table);
+        layout.appendChild(mainArea);
+        container.appendChild(layout);
+    }
+
+    // 전역 함수로 그룹 변경 핸들러 노출 (테이블 렌더링에 필요)
+    window.handleGroupChange = function(id, selectElement) {
+        if (selectElement.value === '__new__') {
+            const name = prompt("새 그룹 이름을 입력하세요:");
+            if (name) {
+                update('unlockConditions', id, 'group', name);
+                render();
+            } else {
+                render(); // 원래 값으로 롤백하기 위해 다시 렌더링
+            }
+        } else {
+            update('unlockConditions', id, 'group', selectElement.value);
+            render();
+        }
+    };
+
+    function addNewGroup() {
+        const name = prompt("새 그룹 이름을 입력하세요 (예: 레벨 20용):");
+        if (name) {
+            // Groups are dynamic, they exist if an item is in them.
+            // But we can trigger a re-render by just having the concept.
+            showToast("새 그룹이 생성되었습니다. 아이템 설정에서 그룹을 변경하세요.");
+            render();
+        }
+    }
+
+    function createSkillCard(id, skill) {
+        const card = document.createElement('div');
+        card.className = 'card';
+        card.innerHTML = `
+            <div class="card-header">
+                <span class="card-title">${skill.name} <small style="color:#666; font-size:10px;">(${id})</small></span>
+            </div>
+            <div class="form-grid">
+                <div class="form-group">
+                    <label>Base SP Cost</label>
+                    <input type="number" value="${skill.baseCost}" onchange="update('skills', '${id}', 'baseCost', this.value)">
+                </div>
+                <div class="form-group">
+                    <label>Max Mastery Level</label>
+                    <input type="number" value="${skill.maxLevel}" onchange="update('skills', '${id}', 'maxLevel', this.value)">
+                </div>
+            </div>
+        `;
+        return card;
+    }
+
+    function createMaterialCard(id, mat) {
+        const card = document.createElement('div');
+        card.className = 'card';
+        card.innerHTML = `
+            <div class="card-header">
+                <span class="card-icon">${mat.icon}</span>
+                <span class="card-title">${mat.name}</span>
+            </div>
+            <div class="form-group">
+                <label>Color (Hex)</label>
+                <input type="color" value="${mat.color}" onchange="update('materials', '${id}', 'color', this.value)">
+            </div>
+            <div class="form-group">
+                <label>Description</label>
+                <textarea onchange="update('materials', '${id}', 'description', this.value)">${mat.description}</textarea>
+            </div>
+        `;
+        return card;
+    }
+
+    function update(section, id, field, value) {
+        // Enforce numeric types for numeric inputs since previously undefined ones might map to strings
+        const numericFields = ['requiredLevel', 'basePrice', 'maxLevel', 'baseCost', 'value'];
+        if (numericFields.includes(field) || typeof rawData[section][id][field] === 'number') {
+            value = parseFloat(value) || 0;
+        }
+        rawData[section][id][field] = value;
+    }
+
+    function exportJSON() {
+        if (!rawData) return;
+        const blob = new Blob([JSON.stringify(rawData, null, 2)], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = '03_weapon_balance.json';
+        a.click();
+        URL.revokeObjectURL(url);
+
+        const toast = document.getElementById('toast');
+        toast.style.display = 'block';
+        setTimeout(() => toast.style.display = 'none', 2000);
+    }
+
+    loadData();
+</script>
+
+</body>
+</html>

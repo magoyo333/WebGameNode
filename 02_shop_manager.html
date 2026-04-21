@@ -1,0 +1,484 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Nodebuster Shop Manager</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&family=Orbitron:wght@400;700&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --bg: #0b0c10;
+            --panel-bg: rgba(15, 15, 25, 0.95);
+            --text: #c5c6c7;
+            --accent: #66fcf1;
+            --accent-dark: #45a29e;
+            --danger: #ff4c4c;
+            --card-bg: rgba(255, 255, 255, 0.05);
+            --border: rgba(102, 252, 241, 0.2);
+        }
+
+        * {
+            box-sizing: border-box;
+            font-family: 'Inter', sans-serif;
+        }
+
+        body {
+            background-color: var(--bg);
+            color: var(--text);
+            margin: 0;
+            padding: 20px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            min-height: 100vh;
+        }
+
+        h1 {
+            font-family: 'Orbitron', sans-serif;
+            color: var(--accent);
+            text-transform: uppercase;
+            letter-spacing: 4px;
+            margin-bottom: 30px;
+            text-shadow: 0 0 10px var(--accent);
+        }
+
+        .container {
+            width: 100%;
+            max-width: 1000px;
+            display: flex;
+            flex-direction: column;
+            gap: 20px;
+        }
+
+        .panel {
+            background: var(--panel-bg);
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            padding: 25px;
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+        }
+
+        .header-actions {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 20px;
+        }
+
+        .btn {
+            background: transparent;
+            border: 1px solid var(--accent);
+            color: var(--accent);
+            padding: 10px 20px;
+            border-radius: 6px;
+            cursor: pointer;
+            font-weight: 600;
+            transition: all 0.2s ease;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            font-size: 0.85rem;
+        }
+
+        .btn:hover {
+            background: var(--accent);
+            color: black;
+            box-shadow: 0 0 15px var(--accent);
+        }
+
+        .btn-danger {
+            border-color: var(--danger);
+            color: var(--danger);
+        }
+
+        .btn-danger:hover {
+            background: var(--danger);
+            color: white;
+            box-shadow: 0 0 15px var(--danger);
+        }
+
+        .btn-large {
+            padding: 15px 30px;
+            font-size: 1rem;
+        }
+
+        textarea {
+            width: 100%;
+            height: 200px;
+            background: rgba(0, 0, 0, 0.3);
+            border: 1px solid var(--border);
+            color: var(--accent);
+            padding: 15px;
+            border-radius: 8px;
+            font-family: monospace;
+            font-size: 0.9rem;
+            resize: vertical;
+            outline: none;
+        }
+
+        textarea:focus {
+            border-color: var(--accent);
+            box-shadow: 0 0 10px var(--border);
+        }
+
+        .items-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+            gap: 20px;
+        }
+
+        .item-card {
+            background: var(--card-bg);
+            border: 1px solid transparent;
+            border-radius: 10px;
+            padding: 20px;
+            transition: all 0.3s ease;
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+            position: relative;
+        }
+
+        .item-card:hover {
+            border-color: var(--border);
+            background: rgba(255, 255, 255, 0.08);
+            transform: translateY(-5px);
+        }
+
+        .form-group {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+
+        label {
+            font-size: 0.75rem;
+            color: var(--accent-dark);
+            text-transform: uppercase;
+            font-weight: 800;
+        }
+
+        input, select {
+            background: rgba(0, 0, 0, 0.4);
+            border: 1px solid var(--border);
+            color: white;
+            padding: 8px 12px;
+            border-radius: 4px;
+            outline: none;
+        }
+
+        input:focus {
+            border-color: var(--accent);
+        }
+
+        .card-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-start;
+        }
+
+        .delete-btn {
+            position: absolute;
+            top: 10px;
+            right: 10px;
+            background: transparent;
+            border: none;
+            color: var(--danger);
+            font-size: 1.2rem;
+            cursor: pointer;
+            opacity: 0.5;
+            transition: opacity 0.2s;
+        }
+
+        .delete-btn:hover {
+            opacity: 1;
+        }
+
+        .modal-overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background: rgba(0,0,0,0.8);
+            display: none;
+            justify-content: center;
+            align-items: center;
+            z-index: 100;
+        }
+
+        .modal {
+            background: var(--panel-bg);
+            border: 1px solid var(--accent);
+            border-radius: 12px;
+            padding: 40px;
+            width: 90%;
+            max-width: 600px;
+            display: flex;
+            flex-direction: column;
+            gap: 20px;
+        }
+
+        .modal h2 {
+            font-family: 'Orbitron', sans-serif;
+            color: var(--accent);
+            margin: 0;
+        }
+
+        .copy-success {
+            color: #00ff88;
+            font-size: 0.8rem;
+            margin-left: 10px;
+            opacity: 0;
+            transition: opacity 0.3s;
+        }
+
+        .show {
+            opacity: 1;
+        }
+
+        .id-label {
+            font-family: monospace;
+            color: var(--accent);
+            background: rgba(0, 0, 0, 0.3);
+            padding: 2px 6px;
+            border-radius: 4px;
+            font-size: 0.8rem;
+        }
+    </style>
+</head>
+<body>
+    <h1>Shop Manager</h1>
+
+    <div class="container">
+        <!-- Input Panel -->
+        <div class="panel">
+            <div class="header-actions">
+                <label>Paste SHOP_ITEMS object from script.js here</label>
+                <div style="display: flex; gap: 10px;">
+                    <button class="btn" onclick="importData()">Import JSON</button>
+                    <button class="btn btn-danger" onclick="clearAll()">Clear</button>
+                </div>
+            </div>
+            <textarea id="json-input" placeholder="e.g. { 'item1': { ... }, 'item2': { ... } }"></textarea>
+        </div>
+
+        <!-- Editor Panel -->
+        <div class="panel" id="editor-panel" style="display: none;">
+            <div class="header-actions">
+                <h2 style="font-family: 'Orbitron', sans-serif; margin: 0; font-size: 1.2rem;">Shop Items Editor</h2>
+                <div style="display: flex; gap: 10px;">
+                    <button class="btn" onclick="addNewItem()">+ Add New Item</button>
+                    <button class="btn" style="border-color: #00ff88; color: #00ff88;" onclick="generateOutput()">Generate Code</button>
+                </div>
+            </div>
+            <div id="items-list" class="items-grid"></div>
+        </div>
+    </div>
+
+    <!-- Output Modal -->
+    <div class="modal-overlay" id="output-modal">
+        <div class="modal">
+            <h2>Generated Code</h2>
+            <p style="font-size: 0.85rem; color: #888;">Copy this and replace the <code>const SHOP_ITEMS = { ... };</code> block in your <code>script.js</code>.</p>
+            <textarea id="json-output" readonly></textarea>
+            <div style="display: flex; justify-content: flex-end; gap: 10px; align-items: center;">
+                <span class="copy-success" id="copy-status">Copied to clipboard!</span>
+                <button class="btn" onclick="copyToClipboard()">Copy to Clipboard</button>
+                <button class="btn btn-danger" onclick="closeModal()">Close</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let shopItems = {};
+
+        function importData() {
+            const input = document.getElementById('json-input').value.trim();
+            if (!input) return alert('Paste some JSON first!');
+
+            try {
+                // Try to handle potential JS object format (not strict JSON)
+                // This is risky but useful if people copy-paste directly.
+                let rawData = input;
+                // If it starts with 'const SHOP_ITEMS =', strip it
+                if (rawData.includes('const SHOP_ITEMS =')) {
+                    rawData = rawData.split('const SHOP_ITEMS =')[1].trim();
+                }
+                // Strip trailing semicolon
+                if (rawData.endsWith(';')) rawData = rawData.slice(0, -1);
+
+                // Use eval carefully or JSON.parse if possible
+                // For a local tool, eval is okay for convenience with JS objects
+                shopItems = eval('(' + rawData + ')');
+                
+                renderItems();
+                document.getElementById('editor-panel').style.display = 'block';
+            } catch (err) {
+                alert('Invalid format. Please ensure it is a valid JS object or JSON.');
+                console.error(err);
+            }
+        }
+
+        function renderItems() {
+            const list = document.getElementById('items-list');
+            list.innerHTML = '';
+
+            for (const [id, data] of Object.entries(shopItems)) {
+                const card = createItemCard(id, data);
+                list.appendChild(card);
+            }
+        }
+
+        function createItemCard(id, data) {
+            const card = document.createElement('div');
+            card.className = 'item-card';
+            card.dataset.id = id;
+
+            card.innerHTML = `
+                <button class="delete-btn" onclick="deleteItem('${id}')">×</button>
+                <div class="card-header">
+                    <span class="id-label">${id}</span>
+                </div>
+                
+                <div class="form-group">
+                    <label>Name (한글)</label>
+                    <input type="text" class="field-name" value="${data.name || ''}">
+                </div>
+
+                <div class="form-group">
+                    <label>Icon (Emoji)</label>
+                    <input type="text" class="field-icon" value="${data.icon || ''}">
+                </div>
+
+                <div class="form-group">
+                    <label>Description (한국어 설명)</label>
+                    <textarea style="height: 60px;" class="field-desc">${data.desc || ''}</textarea>
+                </div>
+
+                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
+                    <div class="form-group">
+                        <label>Currency</label>
+                        <select class="field-currency">
+                            <option value="gold" ${data.currency === 'gold' ? 'selected' : ''}>Gold</option>
+                            <option value="shards" ${data.currency === 'shards' ? 'selected' : ''}>Shards</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label>Base Price</label>
+                        <input type="number" class="field-price" value="${data.basePrice || 0}">
+                    </div>
+                </div>
+
+                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
+                    <div class="form-group">
+                        <label>Multiplier</label>
+                        <input type="number" step="0.1" class="field-multiplier" value="${data.multiplier || 1}">
+                    </div>
+                    <div class="form-group">
+                        <label>Max Level</label>
+                        <input type="number" class="field-max" value="${data.maxLevel || 1}">
+                    </div>
+                </div>
+
+                <div class="form-group">
+                    <label>Unlock ID (Optional)</label>
+                    <input type="text" class="field-unlock" value="${data.unlockId || ''}">
+                </div>
+            `;
+
+            return card;
+        }
+
+        function deleteItem(id) {
+            if (confirm(`아이템 [${id}]을 삭제하시겠습니까?`)) {
+                delete shopItems[id];
+                renderItems();
+            }
+        }
+
+        function addNewItem() {
+            const id = prompt('아이템 ID를 입력하세요 (영문, 예: criticalUp):');
+            if (!id) return;
+            if (shopItems[id]) return alert('이미 존재하는 ID입니다.');
+
+            shopItems[id] = {
+                name: '새 아이템',
+                icon: '🆕',
+                desc: '설명을 입력하세요.',
+                currency: 'gold',
+                basePrice: 1000,
+                multiplier: 1.5,
+                maxLevel: 10
+            };
+            renderItems();
+        }
+
+        function clearAll() {
+            if (confirm('모든 데이터를 초기화하시겠습니까?')) {
+                document.getElementById('json-input').value = '';
+                shopItems = {};
+                document.getElementById('editor-panel').style.display = 'none';
+            }
+        }
+
+        function syncData() {
+            const cards = document.querySelectorAll('.item-card');
+            cards.forEach(card => {
+                const id = card.dataset.id;
+                shopItems[id].name = card.querySelector('.field-name').value;
+                shopItems[id].icon = card.querySelector('.field-icon').value;
+                shopItems[id].desc = card.querySelector('.field-desc').value;
+                shopItems[id].currency = card.querySelector('.field-currency').value;
+                shopItems[id].basePrice = parseInt(card.querySelector('.field-price').value);
+                shopItems[id].multiplier = parseFloat(card.querySelector('.field-multiplier').value);
+                shopItems[id].maxLevel = parseInt(card.querySelector('.field-max').value);
+                
+                const unlock = card.querySelector('.field-unlock').value.trim();
+                if (unlock) shopItems[id].unlockId = unlock;
+                else delete shopItems[id].unlockId;
+            });
+        }
+
+        function generateOutput() {
+            syncData();
+            
+            // Format the code nicely
+            let output = 'const SHOP_ITEMS = {\n';
+            const entries = Object.entries(shopItems);
+            
+            entries.forEach(([id, data], index) => {
+                output += `    '${id}': {\n`;
+                output += `        name: '${data.name}',\n`;
+                output += `        icon: '${data.icon}',\n`;
+                output += `        desc: '${data.desc.replace(/\n/g, ' ')}',\n`;
+                output += `        currency: '${data.currency}',\n`;
+                output += `        basePrice: ${data.basePrice},\n`;
+                output += `        multiplier: ${data.multiplier},\n`;
+                output += `        maxLevel: ${data.maxLevel}${data.unlockId ? ',\n        unlockId: \'' + data.unlockId + '\'' : ''}${data.isConsumable ? ',\n        isConsumable: true' : ''}${data.onApply ? ',\n        onApply: ' + data.onApply.toString() : ''}\n`;
+                output += `    }${index < entries.length - 1 ? ',' : ''}\n`;
+            });
+            
+            output += '};';
+
+            document.getElementById('json-output').value = output;
+            document.getElementById('output-modal').style.display = 'flex';
+        }
+
+        function closeModal() {
+            document.getElementById('output-modal').style.display = 'none';
+        }
+
+        function copyToClipboard() {
+            const textarea = document.getElementById('json-output');
+            textarea.select();
+            document.execCommand('copy');
+            
+            const status = document.getElementById('copy-status');
+            status.classList.add('show');
+            setTimeout(() => status.classList.remove('show'), 2000);
+        }
+    </script>
+</body>
+</html>
