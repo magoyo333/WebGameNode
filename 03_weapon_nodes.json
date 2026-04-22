@@ -759,6 +759,9 @@
           "nodeType": "branch"
         }
       ]
-    }
+    },
+    "voidRifle": { "nodes": [] },
+    "neonBlaster": { "nodes": [] },
+    "standardRifle": { "nodes": [] }
   }
 }
