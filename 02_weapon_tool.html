@@ -472,6 +472,118 @@
             transition: all 0.2s;
         }
         .btn-secondary:hover { border-color: var(--accent-color); color: var(--accent-color); }
+
+        /* Skill Nodes Tab */
+        .sn-left-panel {
+            width: 200px;
+            min-width: 200px;
+            background: var(--panel-bg);
+            border: 1px solid var(--border-color);
+            border-radius: 12px;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+        }
+        .sn-left-title {
+            font-family: 'Orbitron', sans-serif;
+            font-size: 0.75rem;
+            color: var(--accent-color);
+            padding: 12px 14px;
+            border-bottom: 1px solid var(--border-color);
+            letter-spacing: 1px;
+        }
+        .sn-weapon-list {
+            flex: 1;
+            overflow-y: auto;
+            padding: 6px;
+            display: flex;
+            flex-direction: column;
+            gap: 3px;
+        }
+        .sn-weapon-item {
+            padding: 7px 10px;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 0.82rem;
+            color: var(--text-dim);
+            transition: all 0.15s;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+        .sn-weapon-item:hover { background: rgba(255,255,255,0.05); color: var(--text-main); }
+        .sn-weapon-item.selected { background: rgba(0,255,255,0.1); color: var(--accent-color); }
+        .sn-node-count {
+            font-size: 0.7rem;
+            color: var(--text-dim);
+            margin-left: auto;
+        }
+
+        .sn-canvas-panel {
+            flex: 1;
+            background: var(--panel-bg);
+            border: 1px solid var(--border-color);
+            border-radius: 12px;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+        }
+        .sn-canvas-toolbar {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            padding: 8px 14px;
+            border-bottom: 1px solid var(--border-color);
+            font-size: 0.8rem;
+            color: var(--text-dim);
+        }
+        .sn-canvas-toolbar span { margin-right: auto; }
+        .sn-canvas-wrap {
+            flex: 1;
+            position: relative;
+            overflow: hidden;
+            cursor: grab;
+            background:
+                linear-gradient(rgba(0,255,255,0.03) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(0,255,255,0.03) 1px, transparent 1px);
+            background-size: 40px 40px;
+        }
+        .sn-canvas-wrap:active { cursor: grabbing; }
+        #sn-canvas { display: block; }
+        .sn-canvas-placeholder {
+            position: absolute;
+            inset: 0;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: var(--text-dim);
+            font-size: 0.9rem;
+            pointer-events: none;
+        }
+
+        .sn-right-panel {
+            width: 240px;
+            min-width: 240px;
+            background: var(--panel-bg);
+            border: 1px solid var(--border-color);
+            border-radius: 12px;
+            padding: 16px;
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+            overflow-y: auto;
+        }
+        .sn-right-title {
+            font-family: 'Orbitron', sans-serif;
+            font-size: 0.75rem;
+            color: var(--accent-color);
+            letter-spacing: 1px;
+        }
+        .sn-right-placeholder {
+            color: var(--text-dim);
+            font-size: 0.82rem;
+            line-height: 1.5;
+        }
     </style>
 </head>
 <body>
@@ -481,6 +593,7 @@
     <div class="tab-container" id="main-tabs" style="display:none;">
         <button class="tab-btn active" onclick="showTab('shop')">Shop Items</button>
         <button class="tab-btn" onclick="showTab('weapons')">WEAPONS</button>
+        <button class="tab-btn" onclick="showTab('skillnodes')">SKILL NODES</button>
         <button class="tab-btn" onclick="showTab('skills')">Skills</button>
         <button class="tab-btn" onclick="showTab('unlocks')">Unlocks</button>
         <button class="tab-btn" onclick="showTab('materials')">Materials</button>
@@ -512,6 +625,7 @@
 <script>
     let rawData = null;
     let currentTab = 'shop';
+    let weaponNodesData = {}; // { weaponId: { nodes: [...] } }
 
     function handleFileUpload(event) {
         const file = event.target.files[0];
@@ -554,6 +668,11 @@
         } catch (err) {
             console.log("Auto-load blocked (likely local file). Waiting for manual input.");
         }
+        // Also load weapon nodes data (non-blocking)
+        fetch('03_weapon_nodes.json')
+            .then(r => r.json())
+            .then(d => { weaponNodesData = d.weapons || {}; })
+            .catch(e => console.warn('Failed to load weapon nodes:', e));
     }
 
     function showTab(tab) {
@@ -578,6 +697,11 @@
             area.style.height = 'calc(100vh - 120px)';
             initWeaponsTab(rawData.shopItems);
             renderWeaponsTab(area);
+        } else if (currentTab === 'skillnodes') {
+            area.style.display = 'flex';
+            area.style.gap = '16px';
+            area.style.height = 'calc(100vh - 120px)';
+            renderSkillNodesTab(area);
         } else if (currentTab === 'skills') {
             area.style.display = 'grid';
             Object.entries(rawData.skills).forEach(([id, skill]) => {
@@ -1152,6 +1276,334 @@
         };
         renderWeaponList();
         selectWeapon(newId);
+    }
+
+    // ===== SKILL NODES TAB =====
+    let snSelectedWeapon = null;
+    let snSelectedNodeId = null;
+    let snViewport = { x: 0, y: 0, scale: 0.3 };
+    let snIsDragging = false;
+    let snDragStart = { x: 0, y: 0 };
+    let snDragStartViewport = { x: 0, y: 0 };
+    let snCanvasSetup = false;
+
+    // Node visual constants
+    const SN_NODE_RADIUS = 28;
+    const SN_NODE_COLOR = '#1a1a30';
+    const SN_NODE_BORDER = '#00ffff';
+    const SN_NODE_SELECTED_BORDER = '#ffaa00';
+    const SN_SOCKET_COLOR = '#2a1a40';
+    const SN_SOCKET_BORDER = '#aa44ff';
+    const SN_ULTIMATE_BORDER = '#ffdd00';
+    const SN_LINE_COLOR = 'rgba(0,255,255,0.25)';
+    const SN_TEXT_COLOR = '#e0e0e0';
+    const SN_ICON_SIZE = 16;
+    const SN_LABEL_SIZE = 10;
+
+    function renderSkillNodesTab(area) {
+        // Build static HTML layout
+        area.innerHTML = `
+            <div class="sn-left-panel">
+                <div class="sn-left-title">WEAPONS</div>
+                <div class="sn-weapon-list" id="sn-weapon-list"></div>
+            </div>
+            <div class="sn-canvas-panel">
+                <div class="sn-canvas-toolbar">
+                    <span id="sn-toolbar-label">무기를 선택하세요</span>
+                    <small style="color:var(--text-dim)">드래그: 이동 · 휠: 줌</small>
+                </div>
+                <div class="sn-canvas-wrap" id="sn-canvas-wrap">
+                    <canvas id="sn-canvas"></canvas>
+                    <div class="sn-canvas-placeholder" id="sn-canvas-placeholder">무기를 선택하면 스킬 노드가 표시됩니다</div>
+                </div>
+            </div>
+            <div class="sn-right-panel" id="sn-right-panel">
+                <div class="sn-right-title">NODE PROPERTIES</div>
+                <div class="sn-right-placeholder">노드를 클릭하면<br>속성이 표시됩니다</div>
+            </div>
+        `;
+
+        // Canvas setup must happen each time DOM is rebuilt
+        snCanvasSetup = false;
+        initSkillNodesTab();
+    }
+
+    function initSkillNodesTab() {
+        renderSnWeaponList();
+        if (!snCanvasSetup) {
+            setupSnCanvas();
+            snCanvasSetup = true;
+        } else {
+            renderSnCanvas();
+        }
+        // Re-select previously selected weapon if any
+        if (snSelectedWeapon) {
+            const label = document.getElementById('sn-toolbar-label');
+            const weapon = rawData?.shopItems?.[snSelectedWeapon];
+            if (label) label.textContent = (weapon?.icon || '') + ' ' + (weapon?.name || snSelectedWeapon);
+            const placeholder = document.getElementById('sn-canvas-placeholder');
+            if (placeholder) placeholder.style.display = 'none';
+        }
+    }
+
+    function renderSnWeaponList() {
+        const list = document.getElementById('sn-weapon-list');
+        if (!list) return;
+        list.innerHTML = '';
+
+        // Merge weapons from shopItems and weaponNodesData keys
+        const allWeapons = { ...(rawData?.shopItems || {}) };
+        Object.keys(weaponNodesData).forEach(k => {
+            if (!allWeapons[k]) allWeapons[k] = { name: k, icon: '🔫' };
+        });
+
+        Object.entries(allWeapons).forEach(([id, weapon]) => {
+            const nodeData = weaponNodesData[id];
+            const nodeCount = nodeData ? nodeData.nodes.length : 0;
+
+            const item = document.createElement('div');
+            item.className = 'sn-weapon-item' + (id === snSelectedWeapon ? ' selected' : '');
+            item.dataset.weaponId = id;
+            item.innerHTML = `
+                <span>${weapon.icon || '🔫'}</span>
+                <span>${weapon.name || id}</span>
+                <span class="sn-node-count">${nodeCount}</span>
+            `;
+            item.onclick = () => selectSnWeapon(id);
+            list.appendChild(item);
+        });
+    }
+
+    function selectSnWeapon(id) {
+        snSelectedWeapon = id;
+        snSelectedNodeId = null;
+
+        // Reset viewport
+        snViewport = { x: 0, y: 0, scale: 0.3 };
+
+        document.querySelectorAll('.sn-weapon-item').forEach(el => {
+            el.classList.toggle('selected', el.dataset.weaponId === id);
+        });
+
+        const label = document.getElementById('sn-toolbar-label');
+        const weapon = rawData?.shopItems?.[id];
+        if (label) label.textContent = (weapon?.icon || '') + ' ' + (weapon?.name || id);
+
+        const placeholder = document.getElementById('sn-canvas-placeholder');
+        if (placeholder) placeholder.style.display = 'none';
+
+        renderSnCanvas();
+        renderSnNodePanel(null);
+    }
+
+    function setupSnCanvas() {
+        const wrap = document.getElementById('sn-canvas-wrap');
+        const canvas = document.getElementById('sn-canvas');
+        if (!wrap || !canvas) return;
+
+        // Size canvas to container
+        function resizeCanvas() {
+            canvas.width = wrap.clientWidth;
+            canvas.height = wrap.clientHeight;
+            renderSnCanvas();
+        }
+        resizeCanvas();
+
+        // Pan: drag
+        wrap.addEventListener('mousedown', e => {
+            if (e.button !== 0) return;
+            const node = getSnNodeAtPoint(e.offsetX, e.offsetY);
+            if (node) {
+                selectSnNode(node.id);
+                return;
+            }
+            snIsDragging = true;
+            snDragStart = { x: e.clientX, y: e.clientY };
+            snDragStartViewport = { x: snViewport.x, y: snViewport.y };
+        });
+
+        wrap.addEventListener('mousemove', e => {
+            if (!snIsDragging) return;
+            snViewport.x = snDragStartViewport.x + (e.clientX - snDragStart.x);
+            snViewport.y = snDragStartViewport.y + (e.clientY - snDragStart.y);
+            renderSnCanvas();
+        });
+
+        wrap.addEventListener('mouseup', () => { snIsDragging = false; });
+        wrap.addEventListener('mouseleave', () => { snIsDragging = false; });
+
+        // Zoom: wheel
+        wrap.addEventListener('wheel', e => {
+            e.preventDefault();
+            const delta = e.deltaY > 0 ? 0.9 : 1.1;
+            const mouseX = e.offsetX;
+            const mouseY = e.offsetY;
+
+            // Zoom toward mouse position
+            snViewport.x = mouseX - (mouseX - snViewport.x) * delta;
+            snViewport.y = mouseY - (mouseY - snViewport.y) * delta;
+            snViewport.scale = Math.max(0.1, Math.min(2.0, snViewport.scale * delta));
+
+            renderSnCanvas();
+        }, { passive: false });
+    }
+
+    function snWorldToScreen(wx, wy) {
+        return {
+            x: wx * snViewport.scale + snViewport.x,
+            y: wy * snViewport.scale + snViewport.y
+        };
+    }
+
+    function snScreenToWorld(sx, sy) {
+        return {
+            x: (sx - snViewport.x) / snViewport.scale,
+            y: (sy - snViewport.y) / snViewport.scale
+        };
+    }
+
+    function getSnNodeAtPoint(sx, sy) {
+        if (!snSelectedWeapon || !weaponNodesData[snSelectedWeapon]) return null;
+        const nodes = weaponNodesData[snSelectedWeapon].nodes;
+        const world = snScreenToWorld(sx, sy);
+        const r = SN_NODE_RADIUS;
+
+        for (let i = nodes.length - 1; i >= 0; i--) {
+            const node = nodes[i];
+            const dx = world.x - node.x;
+            const dy = world.y - node.y;
+            if (dx * dx + dy * dy <= r * r) return node;
+        }
+        return null;
+    }
+
+    function renderSnCanvas() {
+        const canvas = document.getElementById('sn-canvas');
+        if (!canvas) return;
+        const ctx = canvas.getContext('2d');
+        const W = canvas.width, H = canvas.height;
+
+        ctx.clearRect(0, 0, W, H);
+
+        if (!snSelectedWeapon || !weaponNodesData[snSelectedWeapon]) return;
+        const nodes = weaponNodesData[snSelectedWeapon].nodes;
+        if (!nodes || nodes.length === 0) {
+            ctx.fillStyle = 'rgba(160,160,176,0.5)';
+            ctx.font = '14px Inter, sans-serif';
+            ctx.textAlign = 'center';
+            ctx.fillText('이 무기에는 스킬 노드가 없습니다', W / 2, H / 2);
+            return;
+        }
+
+        // Build lookup
+        const nodeMap = {};
+        nodes.forEach(n => nodeMap[n.id] = n);
+
+        // Draw connection lines first
+        ctx.strokeStyle = SN_LINE_COLOR;
+        ctx.lineWidth = 1.5;
+        nodes.forEach(node => {
+            if (!node.req) return;
+            const parent = nodeMap[node.req];
+            if (!parent) return;
+
+            const from = snWorldToScreen(parent.x, parent.y);
+            const to = snWorldToScreen(node.x, node.y);
+
+            ctx.beginPath();
+            ctx.moveTo(from.x, from.y);
+            ctx.lineTo(to.x, to.y);
+            ctx.stroke();
+        });
+
+        // Draw nodes
+        nodes.forEach(node => {
+            const pos = snWorldToScreen(node.x, node.y);
+            const r = SN_NODE_RADIUS * snViewport.scale;
+            const isSelected = node.id === snSelectedNodeId;
+
+            // Pick colors by nodeType
+            let fillColor = SN_NODE_COLOR;
+            let borderColor = SN_NODE_BORDER;
+            if (node.nodeType === 'socket' || node.isSocket) { fillColor = SN_SOCKET_COLOR; borderColor = SN_SOCKET_BORDER; }
+            else if (node.nodeType === 'ultimate') { borderColor = SN_ULTIMATE_BORDER; }
+            if (isSelected) borderColor = SN_NODE_SELECTED_BORDER;
+
+            // Circle
+            ctx.beginPath();
+            ctx.arc(pos.x, pos.y, r, 0, Math.PI * 2);
+            ctx.fillStyle = fillColor;
+            ctx.fill();
+            ctx.strokeStyle = borderColor;
+            ctx.lineWidth = isSelected ? 3 : 1.5;
+            ctx.stroke();
+
+            // Icon (only if zoomed in enough)
+            if (snViewport.scale > 0.15) {
+                const iconSize = Math.max(10, SN_ICON_SIZE * snViewport.scale);
+                ctx.font = `${iconSize}px serif`;
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillStyle = '#ffffff';
+                ctx.fillText(node.icon || '◆', pos.x, pos.y);
+            }
+
+            // Label below node (only if zoomed in enough)
+            if (snViewport.scale > 0.2) {
+                const labelSize = Math.max(8, SN_LABEL_SIZE * snViewport.scale);
+                ctx.font = `${labelSize}px Inter, sans-serif`;
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'top';
+                ctx.fillStyle = SN_TEXT_COLOR;
+                const label = node.name || node.id;
+                ctx.fillText(label.length > 10 ? label.slice(0, 10) + '…' : label, pos.x, pos.y + r + 3);
+            }
+        });
+    }
+
+    function selectSnNode(nodeId) {
+        snSelectedNodeId = nodeId;
+        renderSnCanvas();
+
+        const node = weaponNodesData[snSelectedWeapon]?.nodes.find(n => n.id === nodeId);
+        renderSnNodePanel(node);
+    }
+
+    function renderSnNodePanel(node) {
+        const panel = document.getElementById('sn-right-panel');
+        if (!panel) return;
+
+        if (!node) {
+            panel.innerHTML = `
+                <div class="sn-right-title">NODE PROPERTIES</div>
+                <div class="sn-right-placeholder">노드를 클릭하면<br>속성이 표시됩니다</div>
+            `;
+            return;
+        }
+
+        panel.innerHTML = `
+            <div class="sn-right-title">NODE PROPERTIES</div>
+            <div style="display:flex;align-items:center;gap:8px;margin-bottom:4px">
+                <span style="font-size:1.4rem">${node.icon || '◆'}</span>
+                <div>
+                    <div style="font-size:0.85rem;color:var(--text-main)">${node.name || node.id}</div>
+                    <div style="font-size:0.7rem;color:var(--text-dim)">${node.id}</div>
+                </div>
+            </div>
+            <div style="font-size:0.78rem;color:var(--text-dim);line-height:1.4;border-top:1px solid var(--border-color);padding-top:8px">${node.desc || '-'}</div>
+            <table style="font-size:0.78rem;width:100%;border-collapse:collapse">
+                ${[
+                    ['타입', node.nodeType || 'default'],
+                    ['코스트', node.cost ?? '-'],
+                    ['최대레벨', node.maxLevel ?? 1],
+                    ['선행 노드', node.req || '없음'],
+                    ['좌표', `(${node.x}, ${node.y})`],
+                ].map(([k,v]) => `<tr><td style="color:var(--text-dim);padding:3px 0;width:60px">${k}</td><td style="color:var(--text-main)">${v}</td></tr>`).join('')}
+            </table>
+            <div style="font-size:0.72rem;color:var(--text-dim);border-top:1px solid var(--border-color);padding-top:8px">
+                Task 5에서 편집 기능이 추가됩니다
+            </div>
+        `;
     }
 
     loadFromFetch();
