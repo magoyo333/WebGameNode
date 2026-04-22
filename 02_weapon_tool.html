@@ -1286,6 +1286,9 @@
     let snDragStart = { x: 0, y: 0 };
     let snDragStartViewport = { x: 0, y: 0 };
     let snCanvasSetup = false;
+    let snNodeDragging = false;
+    let snNodeDragId = null;
+    let snNodeDragStartWorld = { x: 0, y: 0 };
 
     // Node visual constants
     const SN_NODE_RADIUS = 28;
@@ -1414,23 +1417,43 @@
             if (e.button !== 0) return;
             const node = getSnNodeAtPoint(e.offsetX, e.offsetY);
             if (node) {
+                // Start node drag (will determine click vs drag in mousemove/mouseup)
+                snNodeDragging = true;
+                snNodeDragId = node.id;
+                const world = snScreenToWorld(e.offsetX, e.offsetY);
+                snNodeDragStartWorld = { x: world.x - node.x, y: world.y - node.y };
                 selectSnNode(node.id);
-                return;
+            } else {
+                snIsDragging = true;
+                snDragStart = { x: e.clientX, y: e.clientY };
+                snDragStartViewport = { x: snViewport.x, y: snViewport.y };
             }
-            snIsDragging = true;
-            snDragStart = { x: e.clientX, y: e.clientY };
-            snDragStartViewport = { x: snViewport.x, y: snViewport.y };
         });
 
         wrap.addEventListener('mousemove', e => {
-            if (!snIsDragging) return;
-            snViewport.x = snDragStartViewport.x + (e.clientX - snDragStart.x);
-            snViewport.y = snDragStartViewport.y + (e.clientY - snDragStart.y);
-            renderSnCanvas();
+            if (snNodeDragging && snNodeDragId && snSelectedWeapon) {
+                const world = snScreenToWorld(e.offsetX, e.offsetY);
+                const nodes = weaponNodesData[snSelectedWeapon].nodes;
+                const node = nodes.find(n => n.id === snNodeDragId);
+                if (node) {
+                    node.x = Math.round(world.x - snNodeDragStartWorld.x);
+                    node.y = Math.round(world.y - snNodeDragStartWorld.y);
+                    // Update the input fields in the panel if visible
+                    const xInput = document.getElementById('snf-x');
+                    const yInput = document.getElementById('snf-y');
+                    if (xInput) xInput.value = node.x;
+                    if (yInput) yInput.value = node.y;
+                    renderSnCanvas();
+                }
+            } else if (snIsDragging) {
+                snViewport.x = snDragStartViewport.x + (e.clientX - snDragStart.x);
+                snViewport.y = snDragStartViewport.y + (e.clientY - snDragStart.y);
+                renderSnCanvas();
+            }
         });
 
-        wrap.addEventListener('mouseup', () => { snIsDragging = false; });
-        wrap.addEventListener('mouseleave', () => { snIsDragging = false; });
+        wrap.addEventListener('mouseup', () => { snIsDragging = false; snNodeDragging = false; snNodeDragId = null; });
+        wrap.addEventListener('mouseleave', () => { snIsDragging = false; snNodeDragging = false; snNodeDragId = null; });
 
         // Zoom: wheel
         wrap.addEventListener('wheel', e => {
@@ -1581,29 +1604,93 @@
             return;
         }
 
+        const nodeTypes = ['default', 'branch', 'ultimate', 'socket', 'passive'];
+        const typeOptions = nodeTypes.map(t =>
+            `<option value="${t}"${(node.nodeType || 'default') === t ? ' selected' : ''}>${t}</option>`
+        ).join('');
+
+        const allNodeIds = (snSelectedWeapon && weaponNodesData[snSelectedWeapon])
+            ? weaponNodesData[snSelectedWeapon].nodes.map(n => `<option value="${n.id}"></option>`).join('')
+            : '';
+
         panel.innerHTML = `
             <div class="sn-right-title">NODE PROPERTIES</div>
-            <div style="display:flex;align-items:center;gap:8px;margin-bottom:4px">
-                <span style="font-size:1.4rem">${node.icon || '◆'}</span>
+            <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px">
+                <span id="sn-icon-preview" style="font-size:1.6rem">${node.icon || '◆'}</span>
                 <div>
-                    <div style="font-size:0.85rem;color:var(--text-main)">${node.name || node.id}</div>
+                    <div style="font-size:0.82rem;color:var(--text-main)">${node.name || node.id}</div>
                     <div style="font-size:0.7rem;color:var(--text-dim)">${node.id}</div>
                 </div>
             </div>
-            <div style="font-size:0.78rem;color:var(--text-dim);line-height:1.4;border-top:1px solid var(--border-color);padding-top:8px">${node.desc || '-'}</div>
-            <table style="font-size:0.78rem;width:100%;border-collapse:collapse">
-                ${[
-                    ['타입', node.nodeType || 'default'],
-                    ['코스트', node.cost ?? '-'],
-                    ['최대레벨', node.maxLevel ?? 1],
-                    ['선행 노드', node.req || '없음'],
-                    ['좌표', `(${node.x}, ${node.y})`],
-                ].map(([k,v]) => `<tr><td style="color:var(--text-dim);padding:3px 0;width:60px">${k}</td><td style="color:var(--text-main)">${v}</td></tr>`).join('')}
-            </table>
-            <div style="font-size:0.72rem;color:var(--text-dim);border-top:1px solid var(--border-color);padding-top:8px">
-                Task 5에서 편집 기능이 추가됩니다
+            <div class="form-group"><label>ID</label><input type="text" id="snf-id" value="${node.id}" /></div>
+            <div class="form-group"><label>이름</label><input type="text" id="snf-name" value="${node.name || ''}" /></div>
+            <div class="form-group"><label>아이콘</label><input type="text" id="snf-icon" value="${node.icon || ''}" oninput="document.getElementById('sn-icon-preview').textContent=this.value||'◆'" /></div>
+            <div class="form-group"><label>설명</label><textarea id="snf-desc" rows="3" style="height:60px;resize:none">${node.desc || ''}</textarea></div>
+            <div class="form-group"><label>노드 타입</label>
+                <select id="snf-type">${typeOptions}</select>
             </div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+                <div class="form-group"><label>X 좌표</label><input type="number" id="snf-x" value="${node.x}" /></div>
+                <div class="form-group"><label>Y 좌표</label><input type="number" id="snf-y" value="${node.y}" /></div>
+            </div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+                <div class="form-group"><label>코스트</label><input type="number" id="snf-cost" value="${node.cost ?? 1}" /></div>
+                <div class="form-group"><label>최대레벨</label><input type="number" id="snf-maxlevel" value="${node.maxLevel ?? 1}" /></div>
+            </div>
+            <div class="form-group"><label>선행 노드 (req)</label>
+                <input type="text" id="snf-req" value="${node.req || ''}" list="snf-req-list" placeholder="없으면 빈칸" />
+                <datalist id="snf-req-list">${allNodeIds}</datalist>
+            </div>
+            <button class="btn-save" onclick="applySnNodeEdit()" style="width:100%;margin-top:4px">적용</button>
         `;
+    }
+
+    function applySnNodeEdit() {
+        if (!snSelectedWeapon || !snSelectedNodeId) return;
+
+        const nodes = weaponNodesData[snSelectedWeapon].nodes;
+        const idx = nodes.findIndex(n => n.id === snSelectedNodeId);
+        if (idx === -1) return;
+
+        const oldId = snSelectedNodeId;
+        const newId = document.getElementById('snf-id').value.trim();
+
+        // Validate: no empty id, no duplicate id (except self)
+        if (!newId) { alert('ID는 비울 수 없습니다.'); return; }
+        if (newId !== oldId && nodes.some(n => n.id === newId)) {
+            alert('같은 무기 내에 이미 존재하는 노드 ID입니다: ' + newId);
+            return;
+        }
+
+        const updated = {
+            ...nodes[idx],
+            id: newId,
+            name: document.getElementById('snf-name').value,
+            icon: document.getElementById('snf-icon').value,
+            desc: document.getElementById('snf-desc').value,
+            nodeType: document.getElementById('snf-type').value,
+            x: parseInt(document.getElementById('snf-x').value) || 0,
+            y: parseInt(document.getElementById('snf-y').value) || 0,
+            cost: parseInt(document.getElementById('snf-cost').value) || 1,
+            maxLevel: parseInt(document.getElementById('snf-maxlevel').value) || 1,
+            req: document.getElementById('snf-req').value.trim() || undefined,
+        };
+        // Clean up undefined req
+        if (!updated.req) delete updated.req;
+
+        // If ID changed, update any other nodes that req'd the old id
+        if (newId !== oldId) {
+            nodes.forEach(n => {
+                if (n.req === oldId) n.req = newId;
+            });
+        }
+
+        nodes[idx] = updated;
+        snSelectedNodeId = newId;
+
+        renderSnCanvas();
+        renderSnNodePanel(updated);
+        showToast('노드가 업데이트되었습니다.');
     }
 
     loadFromFetch();
