@@ -671,7 +671,18 @@
         // Also load weapon nodes data (non-blocking)
         fetch('03_weapon_nodes.json')
             .then(r => r.json())
-            .then(d => { weaponNodesData = d.weapons || {}; })
+            .then(d => {
+                weaponNodesData = d.weapons || {};
+                const saved = localStorage.getItem('weaponTool_nodes');
+                if (saved) {
+                    try {
+                        const savedData = JSON.parse(saved);
+                        if (savedData.weapons) {
+                            Object.assign(weaponNodesData, savedData.weapons);
+                        }
+                    } catch(e) { /* ignore */ }
+                }
+            })
             .catch(e => console.warn('Failed to load weapon nodes:', e));
     }
 
@@ -1012,6 +1023,7 @@
         a.download = '03_weapon_balance.json';
         a.click();
         URL.revokeObjectURL(url);
+        console.info('[Weapon Tool] weapon_balance.json exported. If you edited skill nodes, also export 03_weapon_nodes.json from the SKILL NODES tab.');
 
         const toast = document.getElementById('toast');
         toast.style.display = 'block';
@@ -1315,6 +1327,8 @@
                     <span id="sn-toolbar-label">무기를 선택하세요</span>
                     <button class="btn-secondary" style="font-size:0.75rem;padding:6px 12px" onclick="addSnNode()">+ 노드</button>
                     <button class="btn-danger" style="font-size:0.75rem;padding:6px 12px" onclick="deleteSnNode()">삭제</button>
+                    <button class="btn-secondary" style="font-size:0.75rem;padding:6px 12px" onclick="validateAndShowErrors()">검증</button>
+                    <button class="btn-save" style="font-size:0.75rem;padding:6px 12px" onclick="exportWeaponNodes()">내보내기</button>
                     <small style="color:var(--text-dim)">드래그: 이동 · 휠: 줌</small>
                 </div>
                 <div class="sn-canvas-wrap" id="sn-canvas-wrap">
@@ -1694,6 +1708,7 @@
 
         renderSnCanvas();
         renderSnNodePanel(updated);
+        saveWeaponNodesToLocal();
         showToast('노드가 업데이트되었습니다.');
     }
 
@@ -1735,6 +1750,7 @@
         nodes.push(newNode);
         renderSnCanvas();
         selectSnNode(newId);
+        saveWeaponNodesToLocal();
         showToast('새 노드가 추가되었습니다: ' + newId);
     }
 
@@ -1771,7 +1787,132 @@
         snSelectedNodeId = null;
         renderSnCanvas();
         renderSnNodePanel(null);
+        saveWeaponNodesToLocal();
         showToast('노드가 삭제되었습니다.');
+    }
+
+    // ===== WEAPON NODES VALIDATION =====
+    function validateWeaponNodes(weaponId) {
+        const errors = [];
+        const nodeData = weaponNodesData[weaponId];
+        if (!nodeData || !nodeData.nodes) return errors;
+
+        const nodes = nodeData.nodes;
+        const ids = new Set();
+
+        nodes.forEach((node, i) => {
+            const label = `[${node.name || node.id || 'Node#' + i}]`;
+
+            // 1. Duplicate ID check
+            if (!node.id) {
+                errors.push(`${label} ID가 없습니다.`);
+            } else if (ids.has(node.id)) {
+                errors.push(`${label} ID 중복: "${node.id}"`);
+            } else {
+                ids.add(node.id);
+            }
+
+            // 2. req references a non-existent node
+            if (node.req && !nodes.some(n => n.id === node.req)) {
+                errors.push(`${label} 선행 노드 "${node.req}"가 존재하지 않습니다.`);
+            }
+        });
+
+        // 3. Circular reference detection (DFS)
+        const nodeMap = {};
+        nodes.forEach(n => nodeMap[n.id] = n);
+
+        function hasCycle(startId, visited = new Set(), stack = new Set()) {
+            if (stack.has(startId)) return true;
+            if (visited.has(startId)) return false;
+            visited.add(startId);
+            stack.add(startId);
+            const node = nodeMap[startId];
+            if (node?.req && nodeMap[node.req]) {
+                if (hasCycle(node.req, visited, stack)) return true;
+            }
+            stack.delete(startId);
+            return false;
+        }
+
+        nodes.forEach(node => {
+            if (node.id && hasCycle(node.id)) {
+                errors.push(`[${node.name || node.id}] 순환 참조가 감지되었습니다.`);
+            }
+        });
+
+        // 4. Socket type: only 1 per weapon
+        const sockets = nodes.filter(n => n.nodeType === 'socket' || n.isSocket);
+        if (sockets.length > 1) {
+            errors.push(`소켓 노드가 ${sockets.length}개입니다. 무기당 최대 1개만 허용됩니다.`);
+        }
+
+        return errors;
+    }
+
+    function validateAndShowErrors() {
+        if (!snSelectedWeapon) {
+            alert('검증할 무기를 먼저 선택하세요.');
+            return;
+        }
+
+        const errors = validateWeaponNodes(snSelectedWeapon);
+
+        if (errors.length === 0) {
+            showToast('✅ 검증 통과: 오류 없음');
+        } else {
+            alert('❌ 검증 오류 ' + errors.length + '건:\n\n' + errors.join('\n'));
+        }
+    }
+
+    function exportWeaponNodes() {
+        // Validate all weapons before export
+        const allErrors = [];
+        Object.keys(weaponNodesData).forEach(weaponId => {
+            const errors = validateWeaponNodes(weaponId);
+            errors.forEach(e => allErrors.push(`[${weaponId}] ${e}`));
+        });
+
+        if (allErrors.length > 0) {
+            const proceed = confirm(
+                '❌ 내보내기 전 검증 오류가 발견되었습니다 (' + allErrors.length + '건):\n\n' +
+                allErrors.slice(0, 10).join('\n') +
+                (allErrors.length > 10 ? '\n...(이하 생략)' : '') +
+                '\n\n그래도 내보내시겠습니까?'
+            );
+            if (!proceed) return;
+        }
+
+        const output = {
+            weapons: {}
+        };
+
+        Object.entries(weaponNodesData).forEach(([weaponId, data]) => {
+            output.weapons[weaponId] = {
+                nodes: data.nodes || []
+            };
+        });
+
+        const blob = new Blob([JSON.stringify(output, null, 2)], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = '03_weapon_nodes.json';
+        a.click();
+        URL.revokeObjectURL(url);
+        showToast('03_weapon_nodes.json 내보내기 완료');
+    }
+
+    function saveWeaponNodesToLocal() {
+        try {
+            const output = { weapons: {} };
+            Object.entries(weaponNodesData).forEach(([id, data]) => {
+                output.weapons[id] = { nodes: data.nodes || [] };
+            });
+            localStorage.setItem('weaponTool_nodes', JSON.stringify(output));
+        } catch(e) {
+            console.warn('Failed to save nodes to localStorage:', e);
+        }
     }
 
     loadFromFetch();
