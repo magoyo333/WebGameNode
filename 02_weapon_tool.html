@@ -909,7 +909,10 @@
     let weaponFilter = 'all';
 
     function initWeaponsTab(shopItems) {
-        weaponsData = shopItems || {};
+        // weaponsData IS rawData.shopItems (same reference) — mutations here appear in exports automatically
+        if (Object.keys(weaponsData).length === 0) {
+            weaponsData = shopItems || {};
+        }
     }
 
     function renderWeaponsTab(container) {
@@ -1032,7 +1035,10 @@
                 </div>
                 <div class="form-group">
                     <label>통화</label>
-                    <input type="text" id="wf-currency" value="${weapon.currency || 'gold'}" />
+                    <select id="wf-currency">
+                      <option value="gold" ${(weapon.currency || 'gold') === 'gold' ? 'selected' : ''}>GOLD</option>
+                      <option value="shards" ${weapon.currency === 'shards' ? 'selected' : ''}>SHARDS</option>
+                    </select>
                 </div>
             </div>
 
@@ -1050,8 +1056,8 @@
 
             <div class="weapon-action-bar">
                 <button class="btn-save" onclick="saveWeapon()">저장</button>
-                <button class="btn-secondary" onclick="duplicateWeapon('${id}')">복제</button>
-                <button class="btn-danger" onclick="deleteWeapon('${id}')">삭제</button>
+                <button class="btn-secondary" onclick="duplicateWeapon(selectedWeaponId)">복제</button>
+                <button class="btn-danger" onclick="deleteWeapon(selectedWeaponId)">삭제</button>
             </div>
         `;
     }
@@ -1099,10 +1105,8 @@
 
         if (newId !== oldId) {
             delete weaponsData[oldId];
-            if (rawData && rawData.shopItems) delete rawData.shopItems[oldId];
         }
         weaponsData[newId] = updated;
-        if (rawData && rawData.shopItems) rawData.shopItems[newId] = updated;
         selectedWeaponId = newId;
 
         renderWeaponList();
@@ -1113,10 +1117,11 @@
     function duplicateWeapon(id) {
         const src = weaponsData[id];
         if (!src) return;
-        const newId = id + '_copy';
+        let newId = id + '_copy';
+        let counter = 1;
+        while (weaponsData[newId]) newId = id + '_copy' + counter++;
         weaponsData[newId] = JSON.parse(JSON.stringify(src));
         weaponsData[newId].name = (src.name || id) + ' (복사)';
-        if (rawData && rawData.shopItems) rawData.shopItems[newId] = weaponsData[newId];
         renderWeaponList();
         selectWeapon(newId);
     }
@@ -1124,7 +1129,6 @@
     function deleteWeapon(id) {
         if (!confirm('"' + (weaponsData[id] && weaponsData[id].name ? weaponsData[id].name : id) + '" 무기를 삭제하시겠습니까?')) return;
         delete weaponsData[id];
-        if (rawData && rawData.shopItems) delete rawData.shopItems[id];
         selectedWeaponId = null;
         renderWeaponList();
         const panel = document.getElementById('weapon-detail-panel');
@@ -1146,7 +1150,6 @@
             maxLevel: 1,
             requiredLevel: 1
         };
-        if (rawData && rawData.shopItems) rawData.shopItems[newId] = weaponsData[newId];
         renderWeaponList();
         selectWeapon(newId);
     }
