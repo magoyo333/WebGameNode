@@ -1313,6 +1313,8 @@
             <div class="sn-canvas-panel">
                 <div class="sn-canvas-toolbar">
                     <span id="sn-toolbar-label">무기를 선택하세요</span>
+                    <button class="btn-secondary" style="font-size:0.75rem;padding:6px 12px" onclick="addSnNode()">+ 노드</button>
+                    <button class="btn-danger" style="font-size:0.75rem;padding:6px 12px" onclick="deleteSnNode()">삭제</button>
                     <small style="color:var(--text-dim)">드래그: 이동 · 휠: 줌</small>
                 </div>
                 <div class="sn-canvas-wrap" id="sn-canvas-wrap">
@@ -1610,7 +1612,9 @@
         ).join('');
 
         const allNodeIds = (snSelectedWeapon && weaponNodesData[snSelectedWeapon])
-            ? weaponNodesData[snSelectedWeapon].nodes.map(n => `<option value="${n.id}"></option>`).join('')
+            ? weaponNodesData[snSelectedWeapon].nodes
+                .filter(n => n.id !== node.id)
+                .map(n => `<option value="${n.id}">${n.name || n.id}</option>`).join('')
             : '';
 
         panel.innerHTML = `
@@ -1638,7 +1642,7 @@
                 <div class="form-group"><label>최대레벨</label><input type="number" id="snf-maxlevel" value="${node.maxLevel ?? 1}" /></div>
             </div>
             <div class="form-group"><label>선행 노드 (req)</label>
-                <input type="text" id="snf-req" value="${node.req || ''}" list="snf-req-list" placeholder="없으면 빈칸" />
+                <input type="text" id="snf-req" value="${node.req || ''}" list="snf-req-list" placeholder="없으면 빈칸으로 두세요" />
                 <datalist id="snf-req-list">${allNodeIds}</datalist>
             </div>
             <button class="btn-save" onclick="applySnNodeEdit()" style="width:100%;margin-top:4px">적용</button>
@@ -1691,6 +1695,83 @@
         renderSnCanvas();
         renderSnNodePanel(updated);
         showToast('노드가 업데이트되었습니다.');
+    }
+
+    function addSnNode() {
+        if (!snSelectedWeapon) {
+            alert('먼저 무기를 선택하세요.');
+            return;
+        }
+
+        const nodes = weaponNodesData[snSelectedWeapon]?.nodes;
+        if (!nodes) return;
+
+        // Generate a unique ID
+        let newId = snSelectedWeapon + '_Node_1';
+        let counter = 2;
+        while (nodes.some(n => n.id === newId)) {
+            newId = snSelectedWeapon + '_Node_' + counter++;
+        }
+
+        // Place new node in the center of the current viewport
+        const canvas = document.getElementById('sn-canvas');
+        const centerX = canvas ? canvas.width / 2 : 400;
+        const centerY = canvas ? canvas.height / 2 : 300;
+        const world = snScreenToWorld(centerX, centerY);
+
+        const newNode = {
+            id: newId,
+            name: '새 노드',
+            desc: '',
+            icon: '◆',
+            x: Math.round(world.x),
+            y: Math.round(world.y),
+            cost: 1,
+            maxLevel: 1,
+            nodeType: 'default'
+            // req is absent (no prerequisite)
+        };
+
+        nodes.push(newNode);
+        renderSnCanvas();
+        selectSnNode(newId);
+        showToast('새 노드가 추가되었습니다: ' + newId);
+    }
+
+    function deleteSnNode() {
+        if (!snSelectedWeapon || !snSelectedNodeId) {
+            alert('삭제할 노드를 먼저 선택하세요.');
+            return;
+        }
+
+        const nodes = weaponNodesData[snSelectedWeapon]?.nodes;
+        if (!nodes) return;
+
+        const nodeToDelete = nodes.find(n => n.id === snSelectedNodeId);
+        if (!nodeToDelete) return;
+
+        // Check which nodes reference this node as req
+        const dependents = nodes.filter(n => n.req === snSelectedNodeId);
+
+        let confirmMsg = `"${nodeToDelete.name || snSelectedNodeId}" 노드를 삭제하시겠습니까?`;
+        if (dependents.length > 0) {
+            const names = dependents.map(n => n.name || n.id).join(', ');
+            confirmMsg += `\n\n⚠️ 다음 노드가 이 노드를 선행 조건으로 참조하고 있습니다:\n${names}\n\n삭제 시 해당 노드들의 req가 제거됩니다.`;
+        }
+
+        if (!confirm(confirmMsg)) return;
+
+        // Remove req references from dependent nodes
+        dependents.forEach(n => { delete n.req; });
+
+        // Remove the node
+        const idx = nodes.findIndex(n => n.id === snSelectedNodeId);
+        if (idx !== -1) nodes.splice(idx, 1);
+
+        snSelectedNodeId = null;
+        renderSnCanvas();
+        renderSnNodePanel(null);
+        showToast('노드가 삭제되었습니다.');
     }
 
     loadFromFetch();
