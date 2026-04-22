@@ -151,7 +151,8 @@ const JEWEL_RARITIES = {
 };
 
 // --- Specialized Skill Upgrade Costs ---
-const SKILL_TREE_DATA = {
+// Weapon-specific nodes are loaded from 03_weapon_nodes.json at startup via loadWeaponNodes()
+let SKILL_TREE_DATA = {
     'global': [
         { id: 'HPUp', x: 1500, y: 1350, icon: '❤', name: 'HEALTH BOOST', desc: '허용 최대 적(HP) 상한선을 증가시켜 더 오래 버틸 수 있게 됩니다. (최대 5레벨)', cost: 1, maxLevel: 5, req: 'Core' },
         { id: 'BulletAP', x: 1650, y: 1200, icon: '⚔️', name: '공격력 강화', desc: '탄환의 기본 공격력이 증가합니다. 관통 능력이 없는 일반 탄환도 더 높은 체력(테두리)의 적을 일격에 파괴할 수 있게 됩니다. (최대 4레벨)', cost: 2, maxLevel: 4, req: 'Core' },
@@ -163,93 +164,26 @@ const SKILL_TREE_DATA = {
         { id: 'TimePieceLuck', x: 2100, y: 1200, icon: '⏳', name: '시간 조각의 행운', desc: '일반 몬스터가 \'시간 조각(시계)\'을 떨어뜨릴 확률이 레벨당 1%씩 증가합니다. (최대 10레벨, 선행 황금 고블린 추적 3lv 필요)', cost: 2, maxLevel: 10, req: 'GoblinHunt', reqLevel: 3 },
         { id: 'ScholarLuck1', x: 1800, y: 1200, icon: '✨', name: '학자의 행운 I', desc: '처치 시 경험치 조각 +1개 추가 드롭 확률 +1% (최대 20레벨)', cost: 1, maxLevel: 20, req: 'Core' },
         { id: 'ScholarLuck2', x: 1950, y: 1200, icon: '🎓', name: '학자의 행운 II', desc: '처치 시 경험치 조각 +1개 추가 드롭 확률 +2% (최대 20레벨, 선행 10lv 필요)', cost: 2, maxLevel: 20, req: 'ScholarLuck1', reqLevel: 10 }
-    ],
-    'autoBlaster': [
-        { id: 'SplitShot', x: 950, y: 1500, icon: '💥', name: '분열 사격', desc: '[Auto Blaster] 적 타격 시 총알이 2개로 갈라져 흩어집니다. 데미지는 동일합니다;', cost: 1, req: 'WeaponSocket' },
-        { id: 'AttackSpeed1', x: 800, y: 1500, icon: '⚡', name: '연사 정밀 강화', desc: '[Auto Blaster] 발사 간격을 근본적으로 단축합니다. 최대 30레벨까지 강화 가능합니다.', cost: 1, maxLevel: 30, req: 'SplitShot' },
-        { id: 'MultiShot1', x: 650, y: 1500, icon: '♊', name: '트윈 샷', desc: '[Auto Blaster] 총알 2발을 동시에 발사합니다;', cost: 2, req: 'AttackSpeed1' },
-        { id: 'socket-autoBlaster', x: 500, y: 1600, icon: '💎', name: '쥬얼 소켓', desc: '쥬얼을 장착하여 무기를 강화합니다. (드래그하여 장착)', req: 'MultiShot1', isSocket: true }
-    ],
-    'chargingBow': [
-        { id: 'BowSpeed', x: 1100, y: 1650, icon: '👉', name: 'PROJECTILE SPEED', desc: '[Charging Bow] 언제나 탄속이 빨라집니다. (최대 5레벨)', cost: 1, maxLevel: 5, req: 'WeaponSocket' },
-        { id: 'BowCharge', x: 1100, y: 1800, icon: '⌛', name: 'QUICK CHARGE', desc: '[Charging Bow] 풀차지에 필요한 시간이 감소합니다. (최대 5레벨)', cost: 1, maxLevel: 5, req: 'BowSpeed' },
-        { id: 'BowDoubleShot', x: 1100, y: 1950, icon: '💥', name: '더블 샷', desc: '[Charging Bow] 발사 시 화살이 연속으로 2발 발사됩니다.', cost: 1, maxLevel: 1, req: 'BowCharge' },
-        { id: 'socket-chargingBow', x: 1100, y: 2100, icon: '💎', name: '쥬얼 소켓', desc: '쥬얼을 장착하여 무기를 강화합니다. (드래그하여 장착)', req: 'BowDoubleShot', isSocket: true }
-    ],
-    'testBlaster': [
-        { id: 'Ultimate1', x: 950, y: 1500, icon: '🌟', name: '궁극기: 노바', desc: '[Test Blaster] 타워 위에서 충전 후 클릭하면 폭발합니다!', cost: 5, req: 'WeaponSocket' },
-        { id: 'socket-testBlaster', x: 800, y: 1500, icon: '💎', name: '쥬얼 소켓', desc: '쥬얼을 장착하여 무기를 강화합니다. (드래그하여 장착)', req: 'Ultimate1', isSocket: true }
-    ],
-    'dualBow': [
-        { id: 'DualBow_AmmoUp', x: 950, y: 1350, icon: '🎯', name: '추가 탄창', desc: '[트윈 스트라이커] 최대 탄창 개수가 1 증가합니다. (최대 3레벨)', cost: 20, maxLevel: 3, req: 'WeaponSocket' },
-        { id: 'DualBow_BounceAim', x: 800, y: 1350, icon: '🎱', name: '예측 사격', desc: '[트윈 스트라이커] 예측 궤적 거리가 길어지며 벽에 한 번 튕깁니다. (최대 10레벨)', cost: 15, maxLevel: 10, req: 'DualBow_AmmoUp' },
-        { id: 'DualBow_ProjSpeed', x: 950, y: 1500, icon: '⚡', name: '화살 속도', desc: '[트윈 스트라이커] 화살의 비행 속도가 빨라집니다. (최대 3레벨)', cost: 15, maxLevel: 3, req: 'WeaponSocket' },
-        { id: 'DualBow_ChargeSpeed', x: 950, y: 1650, icon: '⌛', name: '신속 충전', desc: '[트윈 스트라이커] 게이지 충전 속도가 빨라집니다. (최대 3레벨)', cost: 30, maxLevel: 3, req: 'WeaponSocket' },
-        { id: 'DualBow_Ultimate', x: 800, y: 1500, icon: '🌟', name: '궁극기: 심판', desc: '[트윈 스트라이커] 초고속 탄환을 발사합니다. 차징 시간에 관계없이 즉시 최대 위력을 발휘합니다.', cost: 100, req: 'DualBow_ProjSpeed' },
-        { id: 'socket-dualBow', x: 650, y: 1500, icon: '💎', name: '쥬얼 소켓', desc: '쥬얼을 장착하여 무기를 강화합니다. (드래그하여 장착)', req: 'DualBow_Ultimate', isSocket: true }
-    ],
-    'dualBowToggle': [
-        { id: 'DualBowTog_AmmoUp', x: 950, y: 1350, icon: '🎯', name: '추가 탄창', desc: '[트윈 스트라이커 Toggle] 최대 탄창 개수가 1 증가합니다. (최대 3레벨)', cost: 20, maxLevel: 3, req: 'WeaponSocket' },
-        { id: 'DualBowTog_ProjSpeed', x: 950, y: 1500, icon: '⚡', name: '화살 속도', desc: '[트윈 스트라이커 Toggle] 화살의 비행 속도가 빨라집니다. (최대 3레벨)', cost: 15, maxLevel: 3, req: 'WeaponSocket' },
-        { id: 'DualBowTog_ChargeSpeed', x: 950, y: 1650, icon: '⌛', name: '신속 충전', desc: '[트윈 스트라이커 Toggle] 게이지 충전 속도가 빨라집니다. (최대 3레벨)', cost: 30, maxLevel: 3, req: 'WeaponSocket' },
-        { id: 'DualBowTog_Ultimate', x: 800, y: 1500, icon: '🌟', name: '궁극기: 심판', desc: '[트윈 스트라이커 Toggle] 초고속 탄환을 발사합니다. 차징 시간에 관계없이 즉시 최대 위력을 발휘합니다.', cost: 100, req: 'DualBowTog_ProjSpeed' },
-        { id: 'socket-dualBowToggle', x: 650, y: 1500, icon: '💎', name: '쥬얼 소켓', desc: '쥬얼을 장착하여 무기를 강화합니다. (드래그하여 장착)', req: 'DualBowTog_Ultimate', isSocket: true }
-    ],
-    'dualTrigger': [
-        { id: 'DualTrig_AmmoUp', x: 950, y: 1350, icon: '🎯', name: '추가 탄창', desc: '[듀얼 트리거] 최대 탄창 개수가 1 증가합니다. (최대 3레벨)', cost: 20, maxLevel: 3, req: 'WeaponSocket' },
-        { id: 'DualTrig_ProjSpeed', x: 950, y: 1500, icon: '⚡', name: '탄환 속도', desc: '[듀얼 트리거] 탄환의 비행 속도가 빨라집니다. (최대 3레벨)', cost: 15, maxLevel: 3, req: 'WeaponSocket' },
-        { id: 'DualTrig_ChargeSpeed', x: 950, y: 1650, icon: '⌛', name: '신속 충전', desc: '[듀얼 트리거] 게이지 충전 속도가 빨라집니다. (최대 3레벨)', cost: 30, maxLevel: 3, req: 'WeaponSocket' },
-        { id: 'DualTrig_Burst', x: 1100, y: 1500, icon: '🔥', name: '궁극기: 듀얼 트리거 버스트', desc: '[듀얼 트리거] 한 번의 사격으로 두 발의 강화 탄환을 동시에 발사합니다.', cost: 100, req: 'DualTrig_ProjSpeed' },
-        { id: 'socket-dualTrigger', x: 1250, y: 1500, icon: '💎', name: '쥬얼 소켓', desc: '쥬얼을 장착하여 무기를 강화합니다. (드래그하여 장착)', req: 'DualTrig_Burst', isSocket: true }
-    ],
-    'dualTriggerToggle': [
-        { id: 'DualTrigTog_AmmoUp', x: 950, y: 1350, icon: '🎯', name: '추가 탄창', desc: '[듀얼 트리거 Toggle] 최대 탄창 개수가 1 증가합니다. (최대 3레벨)', cost: 20, maxLevel: 3, req: 'WeaponSocket' },
-        { id: 'DualTrigTog_ProjSpeed', x: 950, y: 1500, icon: '⚡', name: '탄환 속도', desc: '[듀얼 트리거 Toggle] 탄환의 비행 속도가 빨라집니다. (최대 3레벨)', cost: 15, maxLevel: 3, req: 'WeaponSocket' },
-        { id: 'DualTrigTog_ChargeSpeed', x: 950, y: 1650, icon: '⌛', name: '신속 충전', desc: '[듀얼 트리거 Toggle] 게이지 충전 속도가 빨라집니다. (최대 3레벨)', cost: 30, maxLevel: 3, req: 'WeaponSocket' },
-        { id: 'DualTrigTog_Burst', x: 1100, y: 1500, icon: '🔥', name: '궁극기: 듀얼 트리거 버스트', desc: '[듀얼 트리거 Toggle] 한 번의 사격으로 두 발의 강화 탄환을 동시에 발사합니다.', cost: 100, req: 'DualTrigTog_ProjSpeed' },
-        { id: 'socket-dualTriggerToggle', x: 1250, y: 1500, icon: '💎', name: '쥬얼 소켓', desc: '쥬얼을 장착하여 무기를 강화합니다. (드래그하여 장착)', req: 'DualTrigTog_Burst', isSocket: true }
-    ],
-    'plasmaGrenade': [
-        { id: 'PlasmaDamage', x: 950, y: 1200, icon: '🧨', name: '강력한 폭발', desc: '[Plasma Grenade] 기본 폭발 데미지가 레벨당 150%씩 증가합니다.', cost: 20, maxLevel: 4, req: 'WeaponSocket' },
-        { id: 'PlasmaRadius', x: 800, y: 1200, icon: '💥', name: '폭발 반경', desc: '[Plasma Grenade] 폭발 범위가 15%씩 증가합니다.', cost: 30, maxLevel: 3, req: 'PlasmaDamage' },
-        { id: 'PlasmaFireRate', x: 800, y: 1050, icon: '⌛', name: '신속 장전', desc: '[Plasma Grenade] 재장전 시간이 15% 감소합니다.', cost: 40, maxLevel: 3, req: 'PlasmaRadius' },
-        { id: 'PlasmaCluster', x: 650, y: 900, icon: '🌟', name: '궁극기: 클러스터', desc: '[Plasma Grenade] 폭발 시 3개의 소형 유탄으로 분열됩니다.', cost: 100, req: 'PlasmaFireRate' },
-        { id: 'socket-plasmaGrenade', x: 500, y: 750, icon: '💎', name: '쥬얼 소켓', desc: '쥬얼을 장착하여 무기를 강화합니다.', req: 'PlasmaCluster', isSocket: true }
-    ],
-    'teslaArc': [
-        { id: 'TeslaBounces', x: 950, y: 750, icon: '⚡', name: '연쇄 전이', desc: '[Tesla Arc] 체인 라이트닝이 2회 더 튕깁니다.', cost: 20, maxLevel: 3, req: 'WeaponSocket' },
-        { id: 'TeslaRange', x: 800, y: 750, icon: '📡', name: '전이 범위', desc: '[Tesla Arc] 번개가 전이되는 범위가 20% 증가합니다.', cost: 30, maxLevel: 3, req: 'TeslaBounces' },
-        { id: 'TeslaNova', x: 650, y: 750, icon: '🌟', name: '궁극기: 노바', desc: '[Tesla Arc] 첫 타켓 명중 시 전방위 방전을 일으킵니다.', cost: 100, req: 'TeslaRange' },
-        { id: 'socket-teslaArc', x: 2150, y: 900, icon: '💎', name: '쥬얼 소켓', desc: '쥬얼을 장착하여 무기를 강화합니다.', req: 'TeslaNova', isSocket: true }
-    ],
-    'meteorStrike': [
-        { id: 'MeteorArc', x: 950, y: 900, icon: '↘', name: '포물선 궤도', desc: '[Meteor Strike] 예측선이 표시되며, 발사 시 포물선을 그리며 낙하합니다.', cost: 20, maxLevel: 1, req: 'WeaponSocket' },
-        { id: 'MeteorRadius', x: 800, y: 900, icon: '💥', name: '폭발 반경', desc: '[Meteor Strike] 폭발 반경이 넓어집니다.', cost: 30, maxLevel: 3, req: 'MeteorArc' },
-        { id: 'MeteorDamage', x: 650, y: 900, icon: '🔥', name: '충격 강화', desc: '[Meteor Strike] 폭발 데미지가 30% 증가합니다.', cost: 40, maxLevel: 3, req: 'MeteorRadius' },
-        { id: 'MeteorShower', x: 500, y: 900, icon: '🌟', name: '궁극기: 샤워', desc: '[Meteor Strike] 무작위 위치에 여러 소형 운석이 추가 낙하합니다.', cost: 100, req: 'MeteorDamage' },
-        { id: 'socket-meteorStrike', x: 2300, y: 1200, icon: '💎', name: '쥬얼 소켓', desc: '쥬얼을 장착하여 무기를 강화합니다.', req: 'MeteorShower', isSocket: true }
-    ],
-    'chainSawChakram': [
-        { id: 'ChakramMastery', x: 1100, y: 900, icon: '🪚', name: '처크람 숙련', desc: '[Chain Saw Chakram] 날카로운 톱날을 연마하여 데미지와 탄속이 증가합니다.', cost: 10, maxLevel: 10, req: 'WeaponSocket' },
-        { id: 'ChakramPierce', x: 1250, y: 900, icon: '➡️', name: '심부 관통', desc: '[Chain Saw Chakram] 관통 횟수가 레벨당 2회씩 증가합니다.', cost: 20, maxLevel: 5, req: 'ChakramMastery' },
-        { id: 'ChakramRadius', x: 1400, y: 900, icon: '🔆', name: '거대 칼날', desc: '[Chain Saw Chakram] 처크람의 크기가 레벨당 15%씩 커집니다.', cost: 15, maxLevel: 3, req: 'ChakramPierce' },
-        { id: 'ChakramBounce', x: 1250, y: 750, icon: '↩️', name: '연속 도탄', desc: '[Chain Saw Chakram] 화면 경계 반사 횟수가 레벨당 2회씩 증가합니다.', cost: 25, maxLevel: 3, req: 'ChakramPierce' },
-        { id: 'ChakramDual', x: 1400, y: 750, icon: '🌀', name: '궁극기: 허리케인', desc: '[Chain Saw Chakram] 처크람을 한 번에 2발씩 발사합니다.', cost: 100, req: 'ChakramBounce' },
-        { id: 'socket-chainSawChakram', x: 1550, y: 750, icon: '💎', name: '쥬얼 소켓', desc: '쥬얼을 장착하여 무기를 강화합니다.', req: 'ChakramDual', isSocket: true }
-    ],
-    'flickRevolver': [
-        { id: 'FlickRange', x: 950, y: 1800, icon: '📏', name: '사거리 연장', desc: '[Flick Revolver] 타워로부터 사격 가능한 최대 사거리를 증가시킵니다.', cost: 20, maxLevel: 5, req: 'WeaponSocket' },
-        { id: 'FlickReload', x: 800, y: 1800, icon: '⚡', name: '신속 장전', desc: '[Flick Revolver] 타워 근처 대기 시 재장전 속도가 레벨당 35%씩 증가합니다.', cost: 25, maxLevel: 5, req: 'FlickRange' },
-        { id: 'FlickMag', x: 800, y: 1950, icon: '🎯', name: '실린더 확장', desc: '[Flick Revolver] 최대 장탄수를 2발씩 증가시킵니다.', cost: 30, maxLevel: 3, req: 'FlickReload' },
-        { id: 'FlickCombo', x: 650, y: 1950, icon: '🧘', name: '숙련의 극의', desc: '[Flick Revolver] 연쇄 사격 발동에 필요한 콤보수를 줄입니다.', cost: 40, maxLevel: 4, req: 'FlickMag' },
-        { id: 'FlickChainCount', x: 500, y: 1950, icon: '👻', name: '궁극기: 고스트 체인', desc: '[Flick Revolver] 연쇄 사격 시 타격되는 최대 적의 수를 늘립니다.', cost: 60, maxLevel: 3, req: 'FlickCombo' },
-        { id: 'socket-flickRevolver', x: 350, y: 1950, icon: '💎', name: '쥬얼 소켓', desc: '쥬얼을 장착하여 무기를 강화합니다.', req: 'FlickChainCount', isSocket: true }
-    ],
-    'pulseRepeater': [
-        { id: 'PulseAutomation', x: 1250, y: 1350, icon: '⚙️', name: '펄스 자동화', desc: '[Pulse Repeater] 근처의 적을 자동으로 조준하여 사격합니다.', cost: 25, req: 'WeaponSocket' },
-        { id: 'PulseOverdrive', x: 1400, y: 1200, icon: '🔥', name: '펄스 오버드라이브', desc: '[Pulse Repeater] 타워에 마우스를 올리면 사격 속도가 5배로 폭증합니다.', cost: 50, req: 'PulseAutomation' }
     ]
 };
+
+async function loadWeaponNodes() {
+    // NOTE: Each socket node carries both isSocket:true (read by game rendering at line ~5986)
+    // and nodeType:"socket" (read by 02_weapon_tool). When the tool writes back edited JSON,
+    // it must regenerate isSocket = (nodeType === 'socket') to prevent silent breakage.
+    try {
+        const res = await fetch('03_weapon_nodes.json');
+        const data = await res.json();
+        // Convert from { weapons: { autoBlaster: { nodes: [...] } } }
+        // to { autoBlaster: [...], chargingBow: [...] ... }
+        for (const [weaponId, weaponData] of Object.entries(data.weapons)) {
+            SKILL_TREE_DATA[weaponId] = weaponData.nodes;
+        }
+        console.log('[loadWeaponNodes] Loaded weapon nodes from 03_weapon_nodes.json');
+    } catch (e) {
+        console.warn('Failed to load weapon nodes from JSON:', e);
+    }
+}
 
 const SKILL_COST_OVERRIDES = {
     'DualAmmoUp': [10, 20, 30],       // EXTRA AMMO
@@ -12376,11 +12310,12 @@ function getJewelBonus(weaponType) {
 window._balanceReady = false;
 
 // Call init once
-setTimeout(() => {
+setTimeout(async () => {
     loadBalanceData().then(() => {
         // Balance data loaded - re-check UI state in case shop is already open
         console.log('[Initial] Balance loading sequence complete.');
     });
+    await loadWeaponNodes();
     initJewelSockets();
     checkUnlockConditions(); // Startup check
     updateUILocks();         // Level-based locks check
