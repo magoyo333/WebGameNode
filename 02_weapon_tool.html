@@ -327,6 +327,151 @@
         @media (max-width: 600px) {
             main { grid-template-columns: 1fr; }
         }
+
+        /* ===== Weapons Tab ===== */
+        .weapon-list-panel {
+            width: 260px;
+            min-width: 260px;
+            background: var(--panel-bg);
+            border: 1px solid var(--border-color);
+            border-radius: 12px;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+        }
+        .weapon-filter-bar {
+            display: flex;
+            gap: 6px;
+            padding: 10px;
+            border-bottom: 1px solid var(--border-color);
+        }
+        .weapon-filter-btn {
+            flex: 1;
+            background: transparent;
+            border: 1px solid var(--border-color);
+            color: var(--text-dim);
+            padding: 5px 8px;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 0.75rem;
+            font-family: 'Orbitron', sans-serif;
+            transition: all 0.2s;
+        }
+        .weapon-filter-btn.active {
+            background: var(--accent-color);
+            color: #000;
+            border-color: var(--accent-color);
+        }
+        .weapon-list {
+            flex: 1;
+            overflow-y: auto;
+            padding: 8px;
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+        }
+        .weapon-list-item {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            padding: 8px 10px;
+            border-radius: 6px;
+            cursor: pointer;
+            border: 1px solid transparent;
+            transition: all 0.15s;
+        }
+        .weapon-list-item:hover { background: rgba(255,255,255,0.05); }
+        .weapon-list-item.selected {
+            background: rgba(0,255,255,0.08);
+            border-color: var(--accent-color);
+        }
+        .weapon-list-icon { font-size: 1.2rem; min-width: 24px; text-align: center; }
+        .weapon-list-name { flex: 1; font-size: 0.85rem; }
+        .badge-dimension {
+            font-size: 0.6rem;
+            background: #ff8c00;
+            color: #000;
+            padding: 2px 5px;
+            border-radius: 3px;
+            font-family: 'Orbitron', sans-serif;
+            font-weight: bold;
+        }
+        .weapon-list-add-btn {
+            margin: 8px;
+            background: transparent;
+            border: 1px dashed var(--border-color);
+            color: var(--text-dim);
+            padding: 8px;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 0.8rem;
+            transition: all 0.2s;
+        }
+        .weapon-list-add-btn:hover { border-color: var(--accent-color); color: var(--accent-color); }
+
+        .weapon-detail-panel {
+            flex: 1;
+            background: var(--panel-bg);
+            border: 1px solid var(--border-color);
+            border-radius: 12px;
+            padding: 24px;
+            overflow-y: auto;
+            display: flex;
+            flex-direction: column;
+            gap: 16px;
+        }
+        .weapon-detail-placeholder {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            height: 100%;
+            color: var(--text-dim);
+            font-size: 0.9rem;
+        }
+        .dimension-fields {
+            border: 1px solid #ff8c00;
+            border-radius: 8px;
+            padding: 14px;
+            display: none;
+            flex-direction: column;
+            gap: 10px;
+        }
+        .dimension-fields.visible { display: flex; }
+        .dimension-fields-title {
+            font-family: 'Orbitron', sans-serif;
+            font-size: 0.75rem;
+            color: #ff8c00;
+            margin-bottom: 4px;
+        }
+        .weapon-action-bar {
+            display: flex;
+            gap: 8px;
+            flex-wrap: wrap;
+        }
+        .btn-danger {
+            background: transparent;
+            border: 1px solid #ff4444;
+            color: #ff4444;
+            font-family: 'Orbitron', sans-serif;
+            font-size: 0.75rem;
+            padding: 8px 14px;
+            border-radius: 6px;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+        .btn-danger:hover { background: #ff4444; color: #fff; }
+        .btn-secondary {
+            background: transparent;
+            border: 1px solid var(--border-color);
+            color: var(--text-dim);
+            font-family: 'Orbitron', sans-serif;
+            font-size: 0.75rem;
+            padding: 8px 14px;
+            border-radius: 6px;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+        .btn-secondary:hover { border-color: var(--accent-color); color: var(--accent-color); }
     </style>
 </head>
 <body>
@@ -335,6 +480,7 @@
     <h1>Weapon & Shop Control</h1>
     <div class="tab-container" id="main-tabs" style="display:none;">
         <button class="tab-btn active" onclick="showTab('shop')">Shop Items</button>
+        <button class="tab-btn" onclick="showTab('weapons')">WEAPONS</button>
         <button class="tab-btn" onclick="showTab('skills')">Skills</button>
         <button class="tab-btn" onclick="showTab('unlocks')">Unlocks</button>
         <button class="tab-btn" onclick="showTab('materials')">Materials</button>
@@ -420,10 +566,18 @@
     function render() {
         const area = document.getElementById('content-area');
         area.innerHTML = '';
+        area.style.height = '';
+        area.style.gap = '';
 
         if (currentTab === 'shop') {
             area.style.display = 'block';
             renderShopSection(area);
+        } else if (currentTab === 'weapons') {
+            area.style.display = 'flex';
+            area.style.gap = '20px';
+            area.style.height = 'calc(100vh - 120px)';
+            initWeaponsTab(rawData.shopItems);
+            renderWeaponsTab(area);
         } else if (currentTab === 'skills') {
             area.style.display = 'grid';
             Object.entries(rawData.skills).forEach(([id, skill]) => {
@@ -740,7 +894,264 @@
         setTimeout(() => toast.style.display = 'none', 2000);
     }
 
-    loadData();
+    function showToast(msg) {
+        const toast = document.getElementById('toast');
+        if (!toast) return;
+        toast.textContent = msg;
+        toast.style.display = 'block';
+        clearTimeout(toast._timer);
+        toast._timer = setTimeout(() => { toast.style.display = 'none'; toast.textContent = 'JSON Exported!'; }, 2500);
+    }
+
+    // ===== WEAPONS TAB =====
+    let weaponsData = {};
+    let selectedWeaponId = null;
+    let weaponFilter = 'all';
+
+    function initWeaponsTab(shopItems) {
+        weaponsData = shopItems || {};
+    }
+
+    function renderWeaponsTab(container) {
+        // Left panel
+        const listPanel = document.createElement('div');
+        listPanel.className = 'weapon-list-panel';
+        listPanel.innerHTML = `
+            <div class="weapon-filter-bar">
+                <button class="weapon-filter-btn ${weaponFilter === 'all' ? 'active' : ''}" data-filter="all" onclick="filterWeapons('all')">전체</button>
+                <button class="weapon-filter-btn ${weaponFilter === 'normal' ? 'active' : ''}" data-filter="normal" onclick="filterWeapons('normal')">일반</button>
+                <button class="weapon-filter-btn ${weaponFilter === 'dimension' ? 'active' : ''}" data-filter="dimension" onclick="filterWeapons('dimension')">차원</button>
+            </div>
+            <div class="weapon-list" id="weapon-list"></div>
+            <button class="weapon-list-add-btn" onclick="addNewWeapon()">+ 무기 추가</button>
+        `;
+        container.appendChild(listPanel);
+
+        // Right panel
+        const detailPanel = document.createElement('div');
+        detailPanel.className = 'weapon-detail-panel';
+        detailPanel.id = 'weapon-detail-panel';
+        detailPanel.innerHTML = '<div class="weapon-detail-placeholder">무기를 선택하면 상세 정보가 표시됩니다</div>';
+        container.appendChild(detailPanel);
+
+        renderWeaponList();
+
+        // If a weapon was previously selected, re-show it
+        if (selectedWeaponId && weaponsData[selectedWeaponId]) {
+            selectWeapon(selectedWeaponId);
+        }
+    }
+
+    function filterWeapons(filter) {
+        weaponFilter = filter;
+        document.querySelectorAll('.weapon-filter-btn').forEach(btn => {
+            btn.classList.toggle('active', btn.dataset.filter === filter);
+        });
+        renderWeaponList();
+    }
+
+    function renderWeaponList() {
+        const list = document.getElementById('weapon-list');
+        if (!list) return;
+        list.innerHTML = '';
+
+        Object.entries(weaponsData).forEach(([id, weapon]) => {
+            const type = weapon.weaponType || 'normal';
+            if (weaponFilter !== 'all' && type !== weaponFilter) return;
+
+            const item = document.createElement('div');
+            item.className = 'weapon-list-item' + (id === selectedWeaponId ? ' selected' : '');
+            item.dataset.weaponId = id;
+            item.innerHTML = `
+                <span class="weapon-list-icon">${weapon.icon || '🔫'}</span>
+                <span class="weapon-list-name">${weapon.name || id}</span>
+                ${type === 'dimension' ? '<span class="badge-dimension">차원</span>' : ''}
+            `;
+            item.onclick = () => selectWeapon(id);
+            list.appendChild(item);
+        });
+    }
+
+    function selectWeapon(id) {
+        selectedWeaponId = id;
+        document.querySelectorAll('.weapon-list-item').forEach(el => {
+            el.classList.toggle('selected', el.dataset.weaponId === id);
+        });
+        renderWeaponDetail(id);
+    }
+
+    function renderWeaponDetail(id) {
+        const panel = document.getElementById('weapon-detail-panel');
+        const weapon = weaponsData[id];
+        if (!panel || !weapon) return;
+
+        const isDimension = weapon.weaponType === 'dimension';
+        const dim = weapon.dimension || {};
+
+        panel.innerHTML = `
+            <div style="display:flex;align-items:center;gap:12px;border-bottom:1px solid var(--border-color);padding-bottom:12px;">
+                <span style="font-size:2rem">${weapon.icon || '🔫'}</span>
+                <div>
+                    <div style="font-family:'Orbitron',sans-serif;font-size:1rem;color:var(--accent-color)">${weapon.name || id}</div>
+                    <div style="font-size:0.75rem;color:var(--text-dim)">${id}</div>
+                </div>
+                ${isDimension ? '<span class="badge-dimension" style="font-size:0.7rem;padding:3px 8px">차원</span>' : ''}
+            </div>
+
+            <div class="form-grid">
+                <div class="form-group">
+                    <label>ID</label>
+                    <input type="text" id="wf-id" value="${id}" />
+                </div>
+                <div class="form-group">
+                    <label>이름</label>
+                    <input type="text" id="wf-name" value="${weapon.name || ''}" />
+                </div>
+                <div class="form-group">
+                    <label>아이콘</label>
+                    <input type="text" id="wf-icon" value="${weapon.icon || ''}" />
+                </div>
+                <div class="form-group">
+                    <label>무기 타입</label>
+                    <select id="wf-type" onchange="onWeaponTypeChange(this.value)">
+                        <option value="normal" ${!isDimension ? 'selected' : ''}>일반 (normal)</option>
+                        <option value="dimension" ${isDimension ? 'selected' : ''}>차원 (dimension)</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label>기본 가격</label>
+                    <input type="number" id="wf-price" value="${weapon.basePrice || 0}" />
+                </div>
+                <div class="form-group">
+                    <label>최대 레벨</label>
+                    <input type="number" id="wf-maxlevel" value="${weapon.maxLevel || 1}" />
+                </div>
+                <div class="form-group">
+                    <label>필요 레벨</label>
+                    <input type="number" id="wf-reqlevel" value="${weapon.requiredLevel || 1}" />
+                </div>
+                <div class="form-group">
+                    <label>통화</label>
+                    <input type="text" id="wf-currency" value="${weapon.currency || 'gold'}" />
+                </div>
+            </div>
+
+            <div class="dimension-fields ${isDimension ? 'visible' : ''}" id="dimension-fields">
+                <div class="dimension-fields-title">▣ 차원 전용 설정</div>
+                <div class="form-group">
+                    <label>사용 가능 차원 (쉼표 구분)</label>
+                    <input type="text" id="wf-dim-avail" value="${(dim.availableDimensions || []).join(', ')}" placeholder="void, neon, standard" />
+                </div>
+                <div class="form-group" style="flex-direction:row;align-items:center;gap:8px">
+                    <input type="checkbox" id="wf-dim-only" ${dim.dimensionOnly ? 'checked' : ''} />
+                    <label for="wf-dim-only" style="text-transform:none">차원 전용 무기 (일반 상점에 미표시)</label>
+                </div>
+            </div>
+
+            <div class="weapon-action-bar">
+                <button class="btn-save" onclick="saveWeapon()">저장</button>
+                <button class="btn-secondary" onclick="duplicateWeapon('${id}')">복제</button>
+                <button class="btn-danger" onclick="deleteWeapon('${id}')">삭제</button>
+            </div>
+        `;
+    }
+
+    function onWeaponTypeChange(value) {
+        const dimFields = document.getElementById('dimension-fields');
+        if (dimFields) {
+            dimFields.classList.toggle('visible', value === 'dimension');
+        }
+    }
+
+    function saveWeapon() {
+        const oldId = selectedWeaponId;
+        const newId = document.getElementById('wf-id').value.trim();
+
+        if (!newId) { alert('ID는 비울 수 없습니다.'); return; }
+        if (newId !== oldId && weaponsData[newId]) {
+            alert('이미 존재하는 ID입니다: ' + newId);
+            return;
+        }
+
+        const type = document.getElementById('wf-type').value;
+        const updated = {
+            ...(weaponsData[oldId] || {}),
+            weaponType: type,
+            name: document.getElementById('wf-name').value,
+            icon: document.getElementById('wf-icon').value,
+            basePrice: parseInt(document.getElementById('wf-price').value) || 0,
+            maxLevel: parseInt(document.getElementById('wf-maxlevel').value) || 1,
+            requiredLevel: parseInt(document.getElementById('wf-reqlevel').value) || 1,
+            currency: document.getElementById('wf-currency').value || 'gold',
+        };
+
+        if (type === 'dimension') {
+            const availText = document.getElementById('wf-dim-avail').value;
+            const availArr = availText.split(',').map(s => s.trim()).filter(Boolean);
+            updated.dimension = {
+                dimensionOnly: document.getElementById('wf-dim-only').checked,
+                availableDimensions: availArr,
+                equippedKey: (weaponsData[oldId] && weaponsData[oldId].dimension && weaponsData[oldId].dimension.equippedKey) || 'nodebuster_equipped_dimension'
+            };
+        } else {
+            delete updated.dimension;
+        }
+
+        if (newId !== oldId) {
+            delete weaponsData[oldId];
+            if (rawData && rawData.shopItems) delete rawData.shopItems[oldId];
+        }
+        weaponsData[newId] = updated;
+        if (rawData && rawData.shopItems) rawData.shopItems[newId] = updated;
+        selectedWeaponId = newId;
+
+        renderWeaponList();
+        renderWeaponDetail(newId);
+        showToast('저장되었습니다.');
+    }
+
+    function duplicateWeapon(id) {
+        const src = weaponsData[id];
+        if (!src) return;
+        const newId = id + '_copy';
+        weaponsData[newId] = JSON.parse(JSON.stringify(src));
+        weaponsData[newId].name = (src.name || id) + ' (복사)';
+        if (rawData && rawData.shopItems) rawData.shopItems[newId] = weaponsData[newId];
+        renderWeaponList();
+        selectWeapon(newId);
+    }
+
+    function deleteWeapon(id) {
+        if (!confirm('"' + (weaponsData[id] && weaponsData[id].name ? weaponsData[id].name : id) + '" 무기를 삭제하시겠습니까?')) return;
+        delete weaponsData[id];
+        if (rawData && rawData.shopItems) delete rawData.shopItems[id];
+        selectedWeaponId = null;
+        renderWeaponList();
+        const panel = document.getElementById('weapon-detail-panel');
+        if (panel) panel.innerHTML = '<div class="weapon-detail-placeholder">무기를 선택하면 상세 정보가 표시됩니다</div>';
+        showToast('삭제되었습니다.');
+    }
+
+    function addNewWeapon() {
+        let newId = 'newWeapon';
+        let counter = 1;
+        while (weaponsData[newId]) newId = 'newWeapon' + counter++;
+        weaponsData[newId] = {
+            weaponType: 'normal',
+            name: '새 무기',
+            icon: '🔫',
+            currency: 'gold',
+            basePrice: 10000,
+            multiplier: 1,
+            maxLevel: 1,
+            requiredLevel: 1
+        };
+        if (rawData && rawData.shopItems) rawData.shopItems[newId] = weaponsData[newId];
+        renderWeaponList();
+        selectWeapon(newId);
+    }
+
+    loadFromFetch();
 </script>
 
 </body>
