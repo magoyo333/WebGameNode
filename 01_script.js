@@ -3746,6 +3746,102 @@ const WEAPONS = {
             this.recoilOffsetY = 0;
         }
     },
+    'arcNode': {
+        name: '아크 노드',
+        isObservatoryCompatible: true,
+        obsBaseFireInterval: 2500,
+        obsBaseDamage: 2,
+        obsRange: 380,
+        obsChainRadius: 200,
+        obsChainCount: 2,
+        _arcFlashes: [],        // [{x1,y1,x2,y2,life}] for rendering
+        onUpdate: function (dt, angleToMouse) {
+            if (tower.fireTimer > 0) tower.fireTimer -= dt * 1000;
+            if (!isAttackMode || tower.fireTimer > 0) return;
+
+            const primary = observatoryTarget;
+            if (!primary || primary.dead) return;
+
+            const dist = Math.hypot(primary.x - tower.x, primary.y - tower.y);
+            if (dist > this.obsRange) return;
+
+            const dmgBase = this.obsBaseDamage * getObsAtkMult();
+            const crit = checkObsCrit();
+            const dmg1 = dmgBase * crit.mult;
+
+            applyDamageToEnemy(primary, dmg1);
+            applyArcNodeSlow(primary);
+
+            this._arcFlashes.push({ x1: tower.x, y1: tower.y, x2: primary.x, y2: primary.y, life: 0.18 });
+
+            // Chain to nearby enemies
+            const chainTargets = findChainTargets(primary, this.obsChainRadius, this.obsChainCount, [primary]);
+            let prev = primary;
+            let decay = 0.7;
+            chainTargets.forEach(ct => {
+                const chainDmg = dmg1 * decay;
+                applyDamageToEnemy(ct, chainDmg);
+                applyArcNodeSlow(ct);
+                this._arcFlashes.push({ x1: prev.x, y1: prev.y, x2: ct.x, y2: ct.y, life: 0.18 });
+                prev = ct;
+                decay *= 0.7;
+            });
+
+            tower.maxFireTimer = getObservatoryWeaponFireInterval('arcNode');
+            tower.fireTimer = tower.maxFireTimer;
+            tower.pulse = 1.18;
+        },
+        onRender: function (ctx) {
+            if (currentMode !== 'observatory') return;
+
+            // Charge arc ring
+            const ratio = tower.maxFireTimer > 0
+                ? Math.max(0, Math.min(1, 1 - (tower.fireTimer / tower.maxFireTimer)))
+                : 0;
+            ctx.save();
+            ctx.strokeStyle = '#bf7fff';
+            ctx.shadowBlur = 14;
+            ctx.shadowColor = '#bf7fff';
+            ctx.lineWidth = 2.5;
+            ctx.beginPath();
+            ctx.arc(tower.x, tower.y, tower.radius + 10, -Math.PI / 2, -Math.PI / 2 + (Math.PI * 2 * ratio));
+            ctx.stroke();
+            ctx.restore();
+
+            // Draw & age arc flashes
+            this._arcFlashes = this._arcFlashes.filter(f => f.life > 0);
+            this._arcFlashes.forEach(f => {
+                const alpha = f.life / 0.18;
+                ctx.save();
+                ctx.strokeStyle = `rgba(191,127,255,${alpha})`;
+                ctx.shadowBlur = 18 * alpha;
+                ctx.shadowColor = '#bf7fff';
+                ctx.lineWidth = 2 * alpha + 1;
+                const mx = (f.x1 + f.x2) / 2 + (Math.random() - 0.5) * 20;
+                const my = (f.y1 + f.y2) / 2 + (Math.random() - 0.5) * 20;
+                ctx.beginPath();
+                ctx.moveTo(f.x1, f.y1);
+                ctx.lineTo(mx, my);
+                ctx.lineTo(f.x2, f.y2);
+                ctx.stroke();
+                ctx.restore();
+                f.life -= (1 / 60);
+            });
+
+            // Range indicator
+            const target = observatoryTarget;
+            if (target && !target.dead) {
+                ctx.save();
+                ctx.strokeStyle = 'rgba(191,127,255,0.2)';
+                ctx.lineWidth = 1;
+                ctx.beginPath();
+                ctx.arc(tower.x, tower.y, this.obsRange, 0, Math.PI * 2);
+                ctx.stroke();
+                ctx.restore();
+            }
+        },
+        onEquip: function () { tower.fireTimer = 0; this._arcFlashes = []; }
+    },
     'chainSawChakram': {
         name: 'Chain Saw Chakram',
         onMouseDown: function (e) { this.isHolding = true; },
@@ -3882,7 +3978,7 @@ let isCharging = false;
 let chargeStartTime = 0;
 let currentChargeRatio = 0;
 let equippedWeapon = localStorage.getItem('nodebuster_equipped_weapon') || 'dualBow';
-const OBSERVATORY_COMPATIBLE_WEAPONS = ['coreRayMk1'];
+const OBSERVATORY_COMPATIBLE_WEAPONS = ['coreRayMk1', 'arcNode'];
 
 // Force Dual Bow as starting weapon for existing users one-time
 if (!localStorage.getItem('nodebuster_dual_bow_forced')) {
