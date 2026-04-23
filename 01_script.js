@@ -3811,6 +3811,10 @@ const WEAPONS = {
                     } else {
                         bq.nextHitTimer = 150; // 0.15s between hits
                     }
+                } else if (bq.nextHitTimer <= 0 && bq.target.dead) {
+                    this._burstQueue = null;
+                    tower.maxFireTimer = getObservatoryWeaponFireInterval('arcNode');
+                    tower.fireTimer = tower.maxFireTimer;
                 }
                 return;  // skip normal fire while burst active
             }
