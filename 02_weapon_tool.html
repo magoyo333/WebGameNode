@@ -1,0 +1,1922 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <title>Nodebuster | Weapon & Shop Management Tool</title>
+    <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700&family=Inter:wght@300;400;600&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --bg-color: #0a0a12;
+            --panel-bg: #161625;
+            --accent-color: #00ffff;
+            --text-main: #e0e0e0;
+            --text-dim: #a0a0b0;
+            --border-color: #2a2a40;
+            --input-bg: #1d1d30;
+            --success: #32cd32;
+            --warning: #ffaa00;
+        }
+
+        * { box-sizing: border-box; }
+        body {
+            background: var(--bg-color);
+            color: var(--text-main);
+            font-family: 'Inter', sans-serif;
+            margin: 0;
+            padding: 20px;
+            display: flex;
+            flex-direction: column;
+            gap: 20px;
+        }
+
+        header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 10px 20px;
+            background: var(--panel-bg);
+            border-radius: 8px;
+            border: 1px solid var(--border-color);
+        }
+
+        h1 {
+            font-family: 'Orbitron', sans-serif;
+            font-size: 1.5rem;
+            color: var(--accent-color);
+            margin: 0;
+            text-transform: uppercase;
+            letter-spacing: 2px;
+        }
+
+        .tab-container {
+            display: flex;
+            gap: 10px;
+        }
+
+        .tab-btn {
+            background: transparent;
+            border: 1px solid var(--border-color);
+            color: var(--text-dim);
+            padding: 8px 16px;
+            border-radius: 4px;
+            cursor: pointer;
+            font-family: 'Orbitron', sans-serif;
+            font-size: 0.8rem;
+            transition: all 0.2s;
+        }
+
+        .tab-btn.active {
+            background: var(--accent-color);
+            color: #000;
+            border-color: var(--accent-color);
+        }
+
+        main {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(450px, 1fr));
+            gap: 20px;
+        }
+
+        .card {
+            background: var(--panel-bg);
+            border: 1px solid var(--border-color);
+            border-radius: 12px;
+            padding: 20px;
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+            position: relative;
+        }
+
+        .card-header {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            border-bottom: 1px solid var(--border-color);
+            padding-bottom: 10px;
+        }
+
+        .card-icon { font-size: 1.5rem; }
+        .card-title {
+            font-family: 'Orbitron', sans-serif;
+            font-weight: bold;
+            flex: 1;
+        }
+
+        .form-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 10px;
+        }
+
+        .form-group {
+            display: flex;
+            flex-direction: column;
+            gap: 5px;
+        }
+
+        label {
+            font-size: 0.75rem;
+            color: var(--text-dim);
+            text-transform: uppercase;
+        }
+
+        input, select, textarea {
+            background: var(--input-bg);
+            border: 1px solid var(--border-color);
+            color: #fff;
+            padding: 8px;
+            border-radius: 4px;
+            font-family: 'Inter', sans-serif;
+        }
+
+        textarea { height: 60px; resize: none; }
+
+        .btn-save {
+            background: var(--accent-color);
+            color: #000;
+            font-family: 'Orbitron', sans-serif;
+            font-weight: bold;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 6px;
+            cursor: pointer;
+            box-shadow: 0 0 15px rgba(0, 255, 255, 0.2);
+            transition: all 0.2s;
+        }
+        .btn-save:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 0 25px rgba(0, 255, 255, 0.4);
+        }
+
+        .unlock-layout {
+            display: grid;
+            grid-template-columns: 240px 1fr;
+            gap: 20px;
+            align-items: flex-start;
+            grid-column: 1 / -1;
+        }
+
+        .unlock-sidebar {
+            background: var(--panel-bg);
+            border: 1px solid var(--border-color);
+            border-radius: 12px;
+            padding: 15px;
+            position: sticky;
+            top: 20px;
+            max-height: calc(100vh - 120px);
+            overflow-y: auto;
+        }
+
+        .unlock-sidebar h3 {
+            font-family: 'Orbitron', sans-serif;
+            font-size: 0.9rem;
+            margin-top: 0;
+            margin-bottom: 15px;
+            color: var(--accent-color);
+            border-bottom: 1px solid var(--border-color);
+            padding-bottom: 10px;
+        }
+
+        .toc-list {
+            list-style: none;
+            padding: 0;
+            margin: 0;
+            display: flex;
+            flex-direction: column;
+            gap: 5px;
+        }
+
+        .toc-item {
+            color: var(--text-dim);
+            font-size: 0.85rem;
+            padding: 8px 12px;
+            border-radius: 4px;
+            cursor: pointer;
+            transition: all 0.2s;
+            text-decoration: none;
+            display: block;
+        }
+
+        .toc-item:hover {
+            background: rgba(0, 255, 255, 0.05);
+            color: var(--accent-color);
+        }
+
+        .group-section {
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+            margin-bottom: 40px;
+        }
+
+        .group-title {
+            font-family: 'Orbitron', sans-serif;
+            font-size: 1.1rem;
+            color: var(--text-main);
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            padding-bottom: 5px;
+            border-bottom: 2px solid var(--border-color);
+        }
+
+        .group-title::before {
+            content: '>';
+            color: var(--accent-color);
+        }
+
+        .group-cards {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(400px, 1fr));
+            gap: 15px;
+        }
+
+        .group-select {
+            background: var(--input-bg);
+            border: 1px solid var(--border-color);
+            color: var(--accent-color);
+            font-size: 0.75rem;
+            padding: 4px;
+            border-radius: 4px;
+        }
+
+        /* ===== DATA TABLE ===== */
+        .data-table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 0.85rem;
+            background: var(--panel-bg);
+            border-radius: 8px;
+            border: 1px solid var(--border-color);
+        }
+        .data-table th {
+            text-align: left;
+            padding: 10px 12px;
+            font-family: 'Orbitron', sans-serif;
+            font-size: 0.75rem;
+            color: var(--text-dim);
+            background: rgba(0, 0, 0, 0.3);
+            border-bottom: 1px solid var(--border-color);
+            text-transform: uppercase;
+            position: sticky;
+            top: 0;
+            z-index: 10;
+        }
+        .data-table td {
+            padding: 6px 10px;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.03);
+            vertical-align: middle;
+        }
+        .data-table tr:hover td {
+            background: rgba(0, 255, 255, 0.05);
+        }
+        .data-table input, .data-table select {
+            width: 100%;
+            padding: 5px 8px;
+            background: transparent;
+            border: 1px solid transparent;
+            color: var(--text-main);
+            border-radius: 4px;
+            transition: all 0.2s;
+            font-size: 0.8rem;
+        }
+        .data-table input:focus, .data-table select:focus {
+            background: var(--input-bg);
+            border-color: var(--accent-color);
+            outline: none;
+        }
+        .data-table input:hover, .data-table select:hover {
+            border-color: rgba(255, 255, 255, 0.1);
+        }
+        .group-header-row td {
+            background: rgba(0, 0, 0, 0.2);
+            font-family: 'Orbitron', sans-serif;
+            color: var(--accent-color);
+            font-weight: bold;
+            padding-top: 15px;
+        }
+
+        .btn-add {
+            background: transparent;
+            border: 1px dashed var(--accent-color);
+            color: var(--accent-color);
+            padding: 15px;
+            border-radius: 8px;
+            cursor: pointer;
+            font-family: 'Orbitron', sans-serif;
+            transition: all 0.2s;
+        }
+
+        .btn-add:hover { background: rgba(0, 255, 255, 0.05); }
+
+        .toast {
+            position: fixed;
+            bottom: 20px;
+            right: 20px;
+            background: var(--success);
+            color: #000;
+            padding: 12px 24px;
+            border-radius: 4px;
+            font-weight: bold;
+            display: none;
+            z-index: 1000;
+        }
+
+        /* Responsive */
+        @media (max-width: 600px) {
+            main { grid-template-columns: 1fr; }
+        }
+
+        /* ===== Weapons Tab ===== */
+        .weapon-list-panel {
+            width: 260px;
+            min-width: 260px;
+            background: var(--panel-bg);
+            border: 1px solid var(--border-color);
+            border-radius: 12px;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+        }
+        .weapon-filter-bar {
+            display: flex;
+            gap: 6px;
+            padding: 10px;
+            border-bottom: 1px solid var(--border-color);
+        }
+        .weapon-filter-btn {
+            flex: 1;
+            background: transparent;
+            border: 1px solid var(--border-color);
+            color: var(--text-dim);
+            padding: 5px 8px;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 0.75rem;
+            font-family: 'Orbitron', sans-serif;
+            transition: all 0.2s;
+        }
+        .weapon-filter-btn.active {
+            background: var(--accent-color);
+            color: #000;
+            border-color: var(--accent-color);
+        }
+        .weapon-list {
+            flex: 1;
+            overflow-y: auto;
+            padding: 8px;
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+        }
+        .weapon-list-item {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            padding: 8px 10px;
+            border-radius: 6px;
+            cursor: pointer;
+            border: 1px solid transparent;
+            transition: all 0.15s;
+        }
+        .weapon-list-item:hover { background: rgba(255,255,255,0.05); }
+        .weapon-list-item.selected {
+            background: rgba(0,255,255,0.08);
+            border-color: var(--accent-color);
+        }
+        .weapon-list-icon { font-size: 1.2rem; min-width: 24px; text-align: center; }
+        .weapon-list-name { flex: 1; font-size: 0.85rem; }
+        .badge-dimension {
+            font-size: 0.6rem;
+            background: #ff8c00;
+            color: #000;
+            padding: 2px 5px;
+            border-radius: 3px;
+            font-family: 'Orbitron', sans-serif;
+            font-weight: bold;
+        }
+        .weapon-list-add-btn {
+            margin: 8px;
+            background: transparent;
+            border: 1px dashed var(--border-color);
+            color: var(--text-dim);
+            padding: 8px;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 0.8rem;
+            transition: all 0.2s;
+        }
+        .weapon-list-add-btn:hover { border-color: var(--accent-color); color: var(--accent-color); }
+
+        .weapon-detail-panel {
+            flex: 1;
+            background: var(--panel-bg);
+            border: 1px solid var(--border-color);
+            border-radius: 12px;
+            padding: 24px;
+            overflow-y: auto;
+            display: flex;
+            flex-direction: column;
+            gap: 16px;
+        }
+        .weapon-detail-placeholder {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            height: 100%;
+            color: var(--text-dim);
+            font-size: 0.9rem;
+        }
+        .dimension-fields {
+            border: 1px solid #ff8c00;
+            border-radius: 8px;
+            padding: 14px;
+            display: none;
+            flex-direction: column;
+            gap: 10px;
+        }
+        .dimension-fields.visible { display: flex; }
+        .dimension-fields-title {
+            font-family: 'Orbitron', sans-serif;
+            font-size: 0.75rem;
+            color: #ff8c00;
+            margin-bottom: 4px;
+        }
+        .weapon-action-bar {
+            display: flex;
+            gap: 8px;
+            flex-wrap: wrap;
+        }
+        .btn-danger {
+            background: transparent;
+            border: 1px solid #ff4444;
+            color: #ff4444;
+            font-family: 'Orbitron', sans-serif;
+            font-size: 0.75rem;
+            padding: 8px 14px;
+            border-radius: 6px;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+        .btn-danger:hover { background: #ff4444; color: #fff; }
+        .btn-secondary {
+            background: transparent;
+            border: 1px solid var(--border-color);
+            color: var(--text-dim);
+            font-family: 'Orbitron', sans-serif;
+            font-size: 0.75rem;
+            padding: 8px 14px;
+            border-radius: 6px;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+        .btn-secondary:hover { border-color: var(--accent-color); color: var(--accent-color); }
+
+        /* Skill Nodes Tab */
+        .sn-left-panel {
+            width: 200px;
+            min-width: 200px;
+            background: var(--panel-bg);
+            border: 1px solid var(--border-color);
+            border-radius: 12px;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+        }
+        .sn-left-title {
+            font-family: 'Orbitron', sans-serif;
+            font-size: 0.75rem;
+            color: var(--accent-color);
+            padding: 12px 14px;
+            border-bottom: 1px solid var(--border-color);
+            letter-spacing: 1px;
+        }
+        .sn-weapon-list {
+            flex: 1;
+            overflow-y: auto;
+            padding: 6px;
+            display: flex;
+            flex-direction: column;
+            gap: 3px;
+        }
+        .sn-weapon-item {
+            padding: 7px 10px;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 0.82rem;
+            color: var(--text-dim);
+            transition: all 0.15s;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+        .sn-weapon-item:hover { background: rgba(255,255,255,0.05); color: var(--text-main); }
+        .sn-weapon-item.selected { background: rgba(0,255,255,0.1); color: var(--accent-color); }
+        .sn-node-count {
+            font-size: 0.7rem;
+            color: var(--text-dim);
+            margin-left: auto;
+        }
+
+        .sn-canvas-panel {
+            flex: 1;
+            background: var(--panel-bg);
+            border: 1px solid var(--border-color);
+            border-radius: 12px;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+        }
+        .sn-canvas-toolbar {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            padding: 8px 14px;
+            border-bottom: 1px solid var(--border-color);
+            font-size: 0.8rem;
+            color: var(--text-dim);
+        }
+        .sn-canvas-toolbar span { margin-right: auto; }
+        .sn-canvas-wrap {
+            flex: 1;
+            position: relative;
+            overflow: hidden;
+            cursor: grab;
+            background:
+                linear-gradient(rgba(0,255,255,0.03) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(0,255,255,0.03) 1px, transparent 1px);
+            background-size: 40px 40px;
+        }
+        .sn-canvas-wrap:active { cursor: grabbing; }
+        #sn-canvas { display: block; }
+        .sn-canvas-placeholder {
+            position: absolute;
+            inset: 0;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: var(--text-dim);
+            font-size: 0.9rem;
+            pointer-events: none;
+        }
+
+        .sn-right-panel {
+            width: 240px;
+            min-width: 240px;
+            background: var(--panel-bg);
+            border: 1px solid var(--border-color);
+            border-radius: 12px;
+            padding: 16px;
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+            overflow-y: auto;
+        }
+        .sn-right-title {
+            font-family: 'Orbitron', sans-serif;
+            font-size: 0.75rem;
+            color: var(--accent-color);
+            letter-spacing: 1px;
+        }
+        .sn-right-placeholder {
+            color: var(--text-dim);
+            font-size: 0.82rem;
+            line-height: 1.5;
+        }
+    </style>
+</head>
+<body>
+
+<header>
+    <h1>Weapon & Shop Control</h1>
+    <div class="tab-container" id="main-tabs" style="display:none;">
+        <button class="tab-btn active" onclick="showTab('shop')">Shop Items</button>
+        <button class="tab-btn" onclick="showTab('weapons')">WEAPONS</button>
+        <button class="tab-btn" onclick="showTab('skillnodes')">SKILL NODES</button>
+        <button class="tab-btn" onclick="showTab('skills')">Skills</button>
+        <button class="tab-btn" onclick="showTab('unlocks')">Unlocks</button>
+        <button class="tab-btn" onclick="showTab('materials')">Materials</button>
+    </div>
+    <div id="loader-controls">
+        <input type="file" id="file-input" style="display:none;" onchange="handleFileUpload(event)">
+        <button class="btn-save" style="background:#444; color:#fff;" onclick="document.getElementById('file-input').click()">Load JSON File</button>
+    </div>
+    <button class="btn-save" id="export-btn" style="display:none;" onclick="exportJSON()">Export JSON</button>
+</header>
+
+<main id="content-area">
+    <div class="card" style="grid-column: 1 / -1; text-align: center; padding: 40px;">
+        <h2 style="font-family:Orbitron;">데이터를 불러와주세요</h2>
+        <p style="color:var(--text-dim);">브라우저 보안 정책상 JSON 파일을 수동으로 선택해야 합니다.</p>
+        <button class="btn-save" onclick="document.getElementById('file-input').click()">03_weapon_balance.json 선택하기</button>
+        <div style="margin-top:20px;">
+            <details>
+                <summary style="cursor:pointer; color:var(--accent-color);">또는 JSON 전문 붙여넣기</summary>
+                <textarea id="paste-area" style="width:100%; height:200px; margin-top:10px; background:#000;" placeholder='{"shopItems": ...}'></textarea>
+                <button class="tab-btn" style="margin-top:10px; width:100%;" onclick="handlePaste()">데이터 적용하기</button>
+            </details>
+        </div>
+    </div>
+</main>
+
+<div id="toast" class="toast">JSON Exported!</div>
+
+<script>
+    let rawData = null;
+    let currentTab = 'shop';
+    let weaponNodesData = {}; // { weaponId: { nodes: [...] } }
+
+    function handleFileUpload(event) {
+        const file = event.target.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = (e) => {
+            try {
+                rawData = JSON.parse(e.target.result);
+                initUI();
+            } catch (err) {
+                alert("JSON 파싱 오류! 올바른 파일을 선택해주세요.");
+            }
+        };
+        reader.readAsText(file);
+    }
+
+    function handlePaste() {
+        const text = document.getElementById('paste-area').value;
+        try {
+            rawData = JSON.parse(text);
+            initUI();
+        } catch (err) {
+            alert("JSON 형식이 올바르지 않습니다.");
+        }
+    }
+
+    function initUI() {
+        document.getElementById('main-tabs').style.display = 'flex';
+        document.getElementById('export-btn').style.display = 'block';
+        document.getElementById('loader-controls').style.display = 'block';
+        render();
+    }
+
+    async function loadFromFetch() {
+        try {
+            const response = await fetch('03_weapon_balance.json');
+            if (!response.ok) throw new Error('Not found');
+            rawData = await response.json();
+            initUI();
+        } catch (err) {
+            console.log("Auto-load blocked (likely local file). Waiting for manual input.");
+        }
+        // Also load weapon nodes data (non-blocking)
+        fetch('03_weapon_nodes.json')
+            .then(r => r.json())
+            .then(d => {
+                weaponNodesData = d.weapons || {};
+                const saved = localStorage.getItem('weaponTool_nodes');
+                if (saved) {
+                    try {
+                        const savedData = JSON.parse(saved);
+                        if (savedData.weapons) {
+                            Object.assign(weaponNodesData, savedData.weapons);
+                        }
+                    } catch(e) { /* ignore */ }
+                }
+            })
+            .catch(e => console.warn('Failed to load weapon nodes:', e));
+    }
+
+    function showTab(tab) {
+        currentTab = tab;
+        document.querySelectorAll('.tab-btn').forEach(btn => btn.classList.remove('active'));
+        event.target.classList.add('active');
+        render();
+    }
+
+    function render() {
+        const area = document.getElementById('content-area');
+        area.innerHTML = '';
+        area.style.height = '';
+        area.style.gap = '';
+
+        if (currentTab === 'shop') {
+            area.style.display = 'block';
+            renderShopSection(area);
+        } else if (currentTab === 'weapons') {
+            area.style.display = 'flex';
+            area.style.gap = '20px';
+            area.style.height = 'calc(100vh - 120px)';
+            initWeaponsTab(rawData.shopItems);
+            renderWeaponsTab(area);
+        } else if (currentTab === 'skillnodes') {
+            area.style.display = 'flex';
+            area.style.gap = '16px';
+            area.style.height = 'calc(100vh - 120px)';
+            renderSkillNodesTab(area);
+        } else if (currentTab === 'skills') {
+            area.style.display = 'grid';
+            Object.entries(rawData.skills).forEach(([id, skill]) => {
+                area.appendChild(createSkillCard(id, skill));
+            });
+        } else if (currentTab === 'unlocks') {
+            area.style.display = 'block';
+            renderUnlockSection(area);
+        } else if (currentTab === 'materials') {
+            area.style.display = 'grid';
+            Object.entries(rawData.materials).forEach(([id, mat]) => {
+                area.appendChild(createMaterialCard(id, mat));
+            });
+        }
+    }
+
+    function renderShopSection(container) {
+        const layout = document.createElement('div');
+        layout.className = 'unlock-layout';
+
+        // 1. Group Data by Required Level
+        const groups = {};
+        Object.entries(rawData.shopItems).forEach(([id, item]) => {
+            const lvl = item.requiredLevel || 0;
+            const g = `Level ${lvl}+`;
+            if (!groups[g]) groups[g] = [];
+            groups[g].push({ id, ...item, _sortLvl: lvl });
+        });
+
+        // 2. Sidebar (TOC)
+        const sidebar = document.createElement('aside');
+        sidebar.className = 'unlock-sidebar';
+        sidebar.innerHTML = `
+            <h3>레벨별 상점 목차</h3>
+            <div class="toc-list" id="toc-list"></div>
+        `;
+        layout.appendChild(sidebar);
+
+        // 3. Main Area (Table)
+        const mainArea = document.createElement('div');
+        mainArea.style.overflowX = 'auto';
+
+        const table = document.createElement('table');
+        table.className = 'data-table';
+        table.innerHTML = `
+            <thead>
+                <tr>
+                    <th style="width:20%">이름 (ID) / 분류</th>
+                    <th style="width:15%">기본 가격</th>
+                    <th style="width:15%">화폐</th>
+                    <th style="width:10%">요구 레벨</th>
+                    <th style="width:10%">최대 레벨</th>
+                    <th style="width:30%">설명</th>
+                </tr>
+            </thead>
+            <tbody></tbody>
+        `;
+        const tbody = table.querySelector('tbody');
+
+        // Sort groups by required level numerically
+        const sortedGroups = Object.keys(groups).sort((a, b) => groups[a][0]._sortLvl - groups[b][0]._sortLvl);
+
+        sortedGroups.forEach(groupName => {
+            const groupAnchor = 'group-shop-' + groupName.replace(/\s+|\+/g, '-');
+            
+            // Add to TOC
+            const tocItem = document.createElement('a');
+            tocItem.className = 'toc-item';
+            tocItem.href = '#' + groupAnchor;
+            tocItem.textContent = groupName;
+            tocItem.onclick = (e) => {
+                e.preventDefault();
+                const target = document.getElementById(groupAnchor);
+                if(target) target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            };
+            sidebar.querySelector('#toc-list').appendChild(tocItem);
+
+            // Group Header Row
+            const trHeader = document.createElement('tr');
+            trHeader.className = 'group-header-row';
+            trHeader.id = groupAnchor;
+            trHeader.innerHTML = `<td colspan="6">> ${groupName} <span style="font-size:0.7rem; color:var(--text-dim);">(${groups[groupName].length} items)</span></td>`;
+            tbody.appendChild(trHeader);
+
+            // Group Items
+            groups[groupName].forEach(item => {
+                const tr = document.createElement('tr');
+
+                tr.innerHTML = `
+                    <td>
+                        <strong style="color:var(--text-main); font-size:0.9rem;">${item.icon} ${item.name}</strong><br>
+                        <small style="color:var(--text-dim); font-size:0.75rem;">${item.id}</small>
+                    </td>
+                    <td>
+                        <input type="number" value="${item.basePrice}" onchange="update('shopItems', '${item.id}', 'basePrice', this.value)">
+                    </td>
+                    <td>
+                        <select onchange="update('shopItems', '${item.id}', 'currency', this.value)">
+                            <option value="gold" ${item.currency==='gold'?'selected':''}>GOLD</option>
+                            <option value="shards" ${item.currency==='shards'?'selected':''}>SHARDS</option>
+                        </select>
+                    </td>
+                    <td>
+                        <input type="number" value="${item.requiredLevel || 0}" onchange="update('shopItems', '${item.id}', 'requiredLevel', this.value); render();">
+                    </td>
+                    <td>
+                        <input type="number" value="${item.maxLevel}" onchange="update('shopItems', '${item.id}', 'maxLevel', this.value)">
+                    </td>
+                    <td>
+                        <input type="text" value="${item.desc}" onchange="update('shopItems', '${item.id}', 'desc', this.value)">
+                    </td>
+                `;
+                tbody.appendChild(tr);
+            });
+        });
+
+        mainArea.appendChild(table);
+        layout.appendChild(mainArea);
+        container.appendChild(layout);
+    }
+
+    function renderUnlockSection(container) {
+        const layout = document.createElement('div');
+        layout.className = 'unlock-layout';
+
+        // 1. Group Data
+        const groups = {};
+        Object.entries(rawData.unlockConditions).forEach(([id, cond]) => {
+            const g = cond.group || '기타';
+            if (!groups[g]) groups[g] = [];
+            groups[g].push({ id, ...cond });
+        });
+
+        // 2. Sidebar (TOC)
+        const sidebar = document.createElement('aside');
+        sidebar.className = 'unlock-sidebar';
+        sidebar.innerHTML = `
+            <h3>그룹 목차</h3>
+            <div class="toc-list" id="toc-list"></div>
+            <hr style="border:0; border-top:1px solid var(--border-color); margin:15px 0;">
+            <button class="btn-add" style="width:100%; padding:8px; font-size:0.75rem;" onclick="addNewGroup()">+ 새 그룹 추가</button>
+        `;
+        layout.appendChild(sidebar);
+
+        // 3. Main Area (Table)
+        const mainArea = document.createElement('div');
+        mainArea.style.overflowX = 'auto';
+
+        const table = document.createElement('table');
+        table.className = 'data-table';
+        table.innerHTML = `
+            <thead>
+                <tr>
+                    <th style="width:25%">이름 (ID)</th>
+                    <th style="width:20%">조건 타입</th>
+                    <th style="width:20%">요구치</th>
+                    <th style="width:20%">그룹 설정</th>
+                </tr>
+            </thead>
+            <tbody></tbody>
+        `;
+        const tbody = table.querySelector('tbody');
+
+        const allGroupsSet = new Set(['기타']);
+        Object.keys(groups).forEach(g => allGroupsSet.add(g));
+        const allGroupsList = Array.from(allGroupsSet);
+
+        Object.keys(groups).sort().forEach(groupName => {
+            const groupAnchor = 'group-' + groupName.replace(/\s+/g, '-');
+            
+            // Add to TOC
+            const tocItem = document.createElement('a');
+            tocItem.className = 'toc-item';
+            tocItem.href = '#' + groupAnchor;
+            tocItem.textContent = groupName;
+            tocItem.onclick = (e) => {
+                e.preventDefault();
+                const target = document.getElementById(groupAnchor);
+                if(target) target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            };
+            sidebar.querySelector('#toc-list').appendChild(tocItem);
+
+            // Group Header Row
+            const trHeader = document.createElement('tr');
+            trHeader.className = 'group-header-row';
+            trHeader.id = groupAnchor;
+            trHeader.innerHTML = `<td colspan="4">> ${groupName} <span style="font-size:0.7rem; color:var(--text-dim);">(${groups[groupName].length} items)</span></td>`;
+            tbody.appendChild(trHeader);
+
+            // Group Items
+            groups[groupName].forEach(cond => {
+                const tr = document.createElement('tr');
+                
+                const groupOptions = allGroupsList.map(g => `<option value="${g}" ${cond.group===g?'selected':''}>${g}</option>`).join('');
+
+                tr.innerHTML = `
+                    <td>
+                        <strong style="color:var(--text-main); font-size:0.9rem;">${cond.name}</strong><br>
+                        <small style="color:var(--text-dim); font-size:0.75rem;">${cond.id}</small>
+                    </td>
+                    <td>
+                        <select onchange="update('unlockConditions', '${cond.id}', 'type', this.value)">
+                            <option value="wave" ${cond.type==='wave'?'selected':''}>Wave Count</option>
+                            <option value="level" ${cond.type==='level'?'selected':''}>Player Level</option>
+                        </select>
+                    </td>
+                    <td>
+                        <input type="number" value="${cond.value}" onchange="update('unlockConditions', '${cond.id}', 'value', this.value)">
+                    </td>
+                    <td>
+                        <select class="group-select" onchange="handleGroupChange('${cond.id}', this)">
+                            ${groupOptions}
+                            <option value="__new__">+ 새 그룹...</option>
+                        </select>
+                    </td>
+                `;
+                tbody.appendChild(tr);
+            });
+        });
+
+        mainArea.appendChild(table);
+        layout.appendChild(mainArea);
+        container.appendChild(layout);
+    }
+
+    // 전역 함수로 그룹 변경 핸들러 노출 (테이블 렌더링에 필요)
+    window.handleGroupChange = function(id, selectElement) {
+        if (selectElement.value === '__new__') {
+            const name = prompt("새 그룹 이름을 입력하세요:");
+            if (name) {
+                update('unlockConditions', id, 'group', name);
+                render();
+            } else {
+                render(); // 원래 값으로 롤백하기 위해 다시 렌더링
+            }
+        } else {
+            update('unlockConditions', id, 'group', selectElement.value);
+            render();
+        }
+    };
+
+    function addNewGroup() {
+        const name = prompt("새 그룹 이름을 입력하세요 (예: 레벨 20용):");
+        if (name) {
+            // Groups are dynamic, they exist if an item is in them.
+            // But we can trigger a re-render by just having the concept.
+            showToast("새 그룹이 생성되었습니다. 아이템 설정에서 그룹을 변경하세요.");
+            render();
+        }
+    }
+
+    function createSkillCard(id, skill) {
+        const card = document.createElement('div');
+        card.className = 'card';
+        card.innerHTML = `
+            <div class="card-header">
+                <span class="card-title">${skill.name} <small style="color:#666; font-size:10px;">(${id})</small></span>
+            </div>
+            <div class="form-grid">
+                <div class="form-group">
+                    <label>Base SP Cost</label>
+                    <input type="number" value="${skill.baseCost}" onchange="update('skills', '${id}', 'baseCost', this.value)">
+                </div>
+                <div class="form-group">
+                    <label>Max Mastery Level</label>
+                    <input type="number" value="${skill.maxLevel}" onchange="update('skills', '${id}', 'maxLevel', this.value)">
+                </div>
+            </div>
+        `;
+        return card;
+    }
+
+    function createMaterialCard(id, mat) {
+        const card = document.createElement('div');
+        card.className = 'card';
+        card.innerHTML = `
+            <div class="card-header">
+                <span class="card-icon">${mat.icon}</span>
+                <span class="card-title">${mat.name}</span>
+            </div>
+            <div class="form-group">
+                <label>Color (Hex)</label>
+                <input type="color" value="${mat.color}" onchange="update('materials', '${id}', 'color', this.value)">
+            </div>
+            <div class="form-group">
+                <label>Description</label>
+                <textarea onchange="update('materials', '${id}', 'description', this.value)">${mat.description}</textarea>
+            </div>
+        `;
+        return card;
+    }
+
+    function update(section, id, field, value) {
+        // Enforce numeric types for numeric inputs since previously undefined ones might map to strings
+        const numericFields = ['requiredLevel', 'basePrice', 'maxLevel', 'baseCost', 'value'];
+        if (numericFields.includes(field) || typeof rawData[section][id][field] === 'number') {
+            value = parseFloat(value) || 0;
+        }
+        rawData[section][id][field] = value;
+    }
+
+    function exportJSON() {
+        if (!rawData) return;
+        const blob = new Blob([JSON.stringify(rawData, null, 2)], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = '03_weapon_balance.json';
+        a.click();
+        URL.revokeObjectURL(url);
+        console.info('[Weapon Tool] weapon_balance.json exported. If you edited skill nodes, also export 03_weapon_nodes.json from the SKILL NODES tab.');
+
+        const toast = document.getElementById('toast');
+        toast.style.display = 'block';
+        setTimeout(() => toast.style.display = 'none', 2000);
+    }
+
+    function showToast(msg) {
+        const toast = document.getElementById('toast');
+        if (!toast) return;
+        toast.textContent = msg;
+        toast.style.display = 'block';
+        clearTimeout(toast._timer);
+        toast._timer = setTimeout(() => { toast.style.display = 'none'; toast.textContent = 'JSON Exported!'; }, 2500);
+    }
+
+    // ===== WEAPONS TAB =====
+    let weaponsData = {};
+    let selectedWeaponId = null;
+    let weaponFilter = 'all';
+
+    function initWeaponsTab(shopItems) {
+        // weaponsData IS rawData.shopItems (same reference) — mutations here appear in exports automatically
+        if (Object.keys(weaponsData).length === 0) {
+            weaponsData = shopItems || {};
+        }
+    }
+
+    function renderWeaponsTab(container) {
+        // Left panel
+        const listPanel = document.createElement('div');
+        listPanel.className = 'weapon-list-panel';
+        listPanel.innerHTML = `
+            <div class="weapon-filter-bar">
+                <button class="weapon-filter-btn ${weaponFilter === 'all' ? 'active' : ''}" data-filter="all" onclick="filterWeapons('all')">전체</button>
+                <button class="weapon-filter-btn ${weaponFilter === 'normal' ? 'active' : ''}" data-filter="normal" onclick="filterWeapons('normal')">일반</button>
+                <button class="weapon-filter-btn ${weaponFilter === 'dimension' ? 'active' : ''}" data-filter="dimension" onclick="filterWeapons('dimension')">차원</button>
+            </div>
+            <div class="weapon-list" id="weapon-list"></div>
+            <button class="weapon-list-add-btn" onclick="addNewWeapon()">+ 무기 추가</button>
+        `;
+        container.appendChild(listPanel);
+
+        // Right panel
+        const detailPanel = document.createElement('div');
+        detailPanel.className = 'weapon-detail-panel';
+        detailPanel.id = 'weapon-detail-panel';
+        detailPanel.innerHTML = '<div class="weapon-detail-placeholder">무기를 선택하면 상세 정보가 표시됩니다</div>';
+        container.appendChild(detailPanel);
+
+        renderWeaponList();
+
+        // If a weapon was previously selected, re-show it
+        if (selectedWeaponId && weaponsData[selectedWeaponId]) {
+            selectWeapon(selectedWeaponId);
+        }
+    }
+
+    function filterWeapons(filter) {
+        weaponFilter = filter;
+        document.querySelectorAll('.weapon-filter-btn').forEach(btn => {
+            btn.classList.toggle('active', btn.dataset.filter === filter);
+        });
+        renderWeaponList();
+    }
+
+    function renderWeaponList() {
+        const list = document.getElementById('weapon-list');
+        if (!list) return;
+        list.innerHTML = '';
+
+        Object.entries(weaponsData).forEach(([id, weapon]) => {
+            const type = weapon.weaponType || 'normal';
+            if (weaponFilter !== 'all' && type !== weaponFilter) return;
+
+            const item = document.createElement('div');
+            item.className = 'weapon-list-item' + (id === selectedWeaponId ? ' selected' : '');
+            item.dataset.weaponId = id;
+            item.innerHTML = `
+                <span class="weapon-list-icon">${weapon.icon || '🔫'}</span>
+                <span class="weapon-list-name">${weapon.name || id}</span>
+                ${type === 'dimension' ? '<span class="badge-dimension">차원</span>' : ''}
+            `;
+            item.onclick = () => selectWeapon(id);
+            list.appendChild(item);
+        });
+    }
+
+    function selectWeapon(id) {
+        selectedWeaponId = id;
+        document.querySelectorAll('.weapon-list-item').forEach(el => {
+            el.classList.toggle('selected', el.dataset.weaponId === id);
+        });
+        renderWeaponDetail(id);
+    }
+
+    function renderWeaponDetail(id) {
+        const panel = document.getElementById('weapon-detail-panel');
+        const weapon = weaponsData[id];
+        if (!panel || !weapon) return;
+
+        const isDimension = weapon.weaponType === 'dimension';
+        const dim = weapon.dimension || {};
+
+        panel.innerHTML = `
+            <div style="display:flex;align-items:center;gap:12px;border-bottom:1px solid var(--border-color);padding-bottom:12px;">
+                <span style="font-size:2rem">${weapon.icon || '🔫'}</span>
+                <div>
+                    <div style="font-family:'Orbitron',sans-serif;font-size:1rem;color:var(--accent-color)">${weapon.name || id}</div>
+                    <div style="font-size:0.75rem;color:var(--text-dim)">${id}</div>
+                </div>
+                ${isDimension ? '<span class="badge-dimension" style="font-size:0.7rem;padding:3px 8px">차원</span>' : ''}
+            </div>
+
+            <div class="form-grid">
+                <div class="form-group">
+                    <label>ID</label>
+                    <input type="text" id="wf-id" value="${id}" />
+                </div>
+                <div class="form-group">
+                    <label>이름</label>
+                    <input type="text" id="wf-name" value="${weapon.name || ''}" />
+                </div>
+                <div class="form-group">
+                    <label>아이콘</label>
+                    <input type="text" id="wf-icon" value="${weapon.icon || ''}" />
+                </div>
+                <div class="form-group">
+                    <label>무기 타입</label>
+                    <select id="wf-type" onchange="onWeaponTypeChange(this.value)">
+                        <option value="normal" ${!isDimension ? 'selected' : ''}>일반 (normal)</option>
+                        <option value="dimension" ${isDimension ? 'selected' : ''}>차원 (dimension)</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label>기본 가격</label>
+                    <input type="number" id="wf-price" value="${weapon.basePrice || 0}" />
+                </div>
+                <div class="form-group">
+                    <label>최대 레벨</label>
+                    <input type="number" id="wf-maxlevel" value="${weapon.maxLevel || 1}" />
+                </div>
+                <div class="form-group">
+                    <label>필요 레벨</label>
+                    <input type="number" id="wf-reqlevel" value="${weapon.requiredLevel || 1}" />
+                </div>
+                <div class="form-group">
+                    <label>통화</label>
+                    <select id="wf-currency">
+                      <option value="gold" ${(weapon.currency || 'gold') === 'gold' ? 'selected' : ''}>GOLD</option>
+                      <option value="shards" ${weapon.currency === 'shards' ? 'selected' : ''}>SHARDS</option>
+                    </select>
+                </div>
+            </div>
+
+            <div class="dimension-fields ${isDimension ? 'visible' : ''}" id="dimension-fields">
+                <div class="dimension-fields-title">▣ 차원 전용 설정</div>
+                <div class="form-group">
+                    <label>사용 가능 차원 (쉼표 구분)</label>
+                    <input type="text" id="wf-dim-avail" value="${(dim.availableDimensions || []).join(', ')}" placeholder="void, neon, standard" />
+                </div>
+                <div class="form-group" style="flex-direction:row;align-items:center;gap:8px">
+                    <input type="checkbox" id="wf-dim-only" ${dim.dimensionOnly ? 'checked' : ''} />
+                    <label for="wf-dim-only" style="text-transform:none">차원 전용 무기 (일반 상점에 미표시)</label>
+                </div>
+            </div>
+
+            <div class="weapon-action-bar">
+                <button class="btn-save" onclick="saveWeapon()">저장</button>
+                <button class="btn-secondary" onclick="duplicateWeapon(selectedWeaponId)">복제</button>
+                <button class="btn-danger" onclick="deleteWeapon(selectedWeaponId)">삭제</button>
+            </div>
+        `;
+    }
+
+    function onWeaponTypeChange(value) {
+        const dimFields = document.getElementById('dimension-fields');
+        if (dimFields) {
+            dimFields.classList.toggle('visible', value === 'dimension');
+        }
+    }
+
+    function saveWeapon() {
+        const oldId = selectedWeaponId;
+        const newId = document.getElementById('wf-id').value.trim();
+
+        if (!newId) { alert('ID는 비울 수 없습니다.'); return; }
+        if (newId !== oldId && weaponsData[newId]) {
+            alert('이미 존재하는 ID입니다: ' + newId);
+            return;
+        }
+
+        const type = document.getElementById('wf-type').value;
+        const updated = {
+            ...(weaponsData[oldId] || {}),
+            weaponType: type,
+            name: document.getElementById('wf-name').value,
+            icon: document.getElementById('wf-icon').value,
+            basePrice: parseInt(document.getElementById('wf-price').value) || 0,
+            maxLevel: parseInt(document.getElementById('wf-maxlevel').value) || 1,
+            requiredLevel: parseInt(document.getElementById('wf-reqlevel').value) || 1,
+            currency: document.getElementById('wf-currency').value || 'gold',
+        };
+
+        if (type === 'dimension') {
+            const availText = document.getElementById('wf-dim-avail').value;
+            const availArr = availText.split(',').map(s => s.trim()).filter(Boolean);
+            updated.dimension = {
+                dimensionOnly: document.getElementById('wf-dim-only').checked,
+                availableDimensions: availArr,
+                equippedKey: (weaponsData[oldId] && weaponsData[oldId].dimension && weaponsData[oldId].dimension.equippedKey) || 'nodebuster_equipped_dimension'
+            };
+        } else {
+            delete updated.dimension;
+        }
+
+        if (newId !== oldId) {
+            delete weaponsData[oldId];
+        }
+        weaponsData[newId] = updated;
+        selectedWeaponId = newId;
+
+        renderWeaponList();
+        renderWeaponDetail(newId);
+        showToast('저장되었습니다.');
+    }
+
+    function duplicateWeapon(id) {
+        const src = weaponsData[id];
+        if (!src) return;
+        let newId = id + '_copy';
+        let counter = 1;
+        while (weaponsData[newId]) newId = id + '_copy' + counter++;
+        weaponsData[newId] = JSON.parse(JSON.stringify(src));
+        weaponsData[newId].name = (src.name || id) + ' (복사)';
+        renderWeaponList();
+        selectWeapon(newId);
+    }
+
+    function deleteWeapon(id) {
+        if (!confirm('"' + (weaponsData[id] && weaponsData[id].name ? weaponsData[id].name : id) + '" 무기를 삭제하시겠습니까?')) return;
+        delete weaponsData[id];
+        selectedWeaponId = null;
+        renderWeaponList();
+        const panel = document.getElementById('weapon-detail-panel');
+        if (panel) panel.innerHTML = '<div class="weapon-detail-placeholder">무기를 선택하면 상세 정보가 표시됩니다</div>';
+        showToast('삭제되었습니다.');
+    }
+
+    function addNewWeapon() {
+        let newId = 'newWeapon';
+        let counter = 1;
+        while (weaponsData[newId]) newId = 'newWeapon' + counter++;
+        weaponsData[newId] = {
+            weaponType: 'normal',
+            name: '새 무기',
+            icon: '🔫',
+            currency: 'gold',
+            basePrice: 10000,
+            multiplier: 1,
+            maxLevel: 1,
+            requiredLevel: 1
+        };
+        renderWeaponList();
+        selectWeapon(newId);
+    }
+
+    // ===== SKILL NODES TAB =====
+    let snSelectedWeapon = null;
+    let snSelectedNodeId = null;
+    let snViewport = { x: 0, y: 0, scale: 0.3 };
+    let snIsDragging = false;
+    let snDragStart = { x: 0, y: 0 };
+    let snDragStartViewport = { x: 0, y: 0 };
+    let snCanvasSetup = false;
+    let snNodeDragging = false;
+    let snNodeDragId = null;
+    let snNodeDragStartWorld = { x: 0, y: 0 };
+
+    // Node visual constants
+    const SN_NODE_RADIUS = 28;
+    const SN_NODE_COLOR = '#1a1a30';
+    const SN_NODE_BORDER = '#00ffff';
+    const SN_NODE_SELECTED_BORDER = '#ffaa00';
+    const SN_SOCKET_COLOR = '#2a1a40';
+    const SN_SOCKET_BORDER = '#aa44ff';
+    const SN_ULTIMATE_BORDER = '#ffdd00';
+    const SN_LINE_COLOR = 'rgba(0,255,255,0.25)';
+    const SN_TEXT_COLOR = '#e0e0e0';
+    const SN_ICON_SIZE = 16;
+    const SN_LABEL_SIZE = 10;
+
+    function renderSkillNodesTab(area) {
+        // Build static HTML layout
+        area.innerHTML = `
+            <div class="sn-left-panel">
+                <div class="sn-left-title">WEAPONS</div>
+                <div class="sn-weapon-list" id="sn-weapon-list"></div>
+            </div>
+            <div class="sn-canvas-panel">
+                <div class="sn-canvas-toolbar">
+                    <span id="sn-toolbar-label">무기를 선택하세요</span>
+                    <button class="btn-secondary" style="font-size:0.75rem;padding:6px 12px" onclick="addSnNode()">+ 노드</button>
+                    <button class="btn-danger" style="font-size:0.75rem;padding:6px 12px" onclick="deleteSnNode()">삭제</button>
+                    <button class="btn-secondary" style="font-size:0.75rem;padding:6px 12px" onclick="validateAndShowErrors()">검증</button>
+                    <button class="btn-save" style="font-size:0.75rem;padding:6px 12px" onclick="exportWeaponNodes()">내보내기</button>
+                    <small style="color:var(--text-dim)">드래그: 이동 · 휠: 줌</small>
+                </div>
+                <div class="sn-canvas-wrap" id="sn-canvas-wrap">
+                    <canvas id="sn-canvas"></canvas>
+                    <div class="sn-canvas-placeholder" id="sn-canvas-placeholder">무기를 선택하면 스킬 노드가 표시됩니다</div>
+                </div>
+            </div>
+            <div class="sn-right-panel" id="sn-right-panel">
+                <div class="sn-right-title">NODE PROPERTIES</div>
+                <div class="sn-right-placeholder">노드를 클릭하면<br>속성이 표시됩니다</div>
+            </div>
+        `;
+
+        // Canvas setup must happen each time DOM is rebuilt
+        snCanvasSetup = false;
+        initSkillNodesTab();
+    }
+
+    function initSkillNodesTab() {
+        renderSnWeaponList();
+        if (!snCanvasSetup) {
+            setupSnCanvas();
+            snCanvasSetup = true;
+        } else {
+            renderSnCanvas();
+        }
+        // Re-select previously selected weapon if any
+        if (snSelectedWeapon) {
+            const label = document.getElementById('sn-toolbar-label');
+            const weapon = rawData?.shopItems?.[snSelectedWeapon];
+            if (label) label.textContent = (weapon?.icon || '') + ' ' + (weapon?.name || snSelectedWeapon);
+            const placeholder = document.getElementById('sn-canvas-placeholder');
+            if (placeholder) placeholder.style.display = 'none';
+        }
+    }
+
+    function renderSnWeaponList() {
+        const list = document.getElementById('sn-weapon-list');
+        if (!list) return;
+        list.innerHTML = '';
+
+        // Merge weapons from shopItems and weaponNodesData keys
+        const allWeapons = { ...(rawData?.shopItems || {}) };
+        Object.keys(weaponNodesData).forEach(k => {
+            if (!allWeapons[k]) allWeapons[k] = { name: k, icon: '🔫' };
+        });
+
+        Object.entries(allWeapons).forEach(([id, weapon]) => {
+            const nodeData = weaponNodesData[id];
+            const nodeCount = nodeData ? nodeData.nodes.length : 0;
+
+            const item = document.createElement('div');
+            item.className = 'sn-weapon-item' + (id === snSelectedWeapon ? ' selected' : '');
+            item.dataset.weaponId = id;
+            item.innerHTML = `
+                <span>${weapon.icon || '🔫'}</span>
+                <span>${weapon.name || id}</span>
+                <span class="sn-node-count">${nodeCount}</span>
+            `;
+            item.onclick = () => selectSnWeapon(id);
+            list.appendChild(item);
+        });
+    }
+
+    function selectSnWeapon(id) {
+        snSelectedWeapon = id;
+        snSelectedNodeId = null;
+
+        // Reset viewport
+        snViewport = { x: 0, y: 0, scale: 0.3 };
+
+        document.querySelectorAll('.sn-weapon-item').forEach(el => {
+            el.classList.toggle('selected', el.dataset.weaponId === id);
+        });
+
+        const label = document.getElementById('sn-toolbar-label');
+        const weapon = rawData?.shopItems?.[id];
+        if (label) label.textContent = (weapon?.icon || '') + ' ' + (weapon?.name || id);
+
+        const placeholder = document.getElementById('sn-canvas-placeholder');
+        if (placeholder) placeholder.style.display = 'none';
+
+        renderSnCanvas();
+        renderSnNodePanel(null);
+    }
+
+    function setupSnCanvas() {
+        const wrap = document.getElementById('sn-canvas-wrap');
+        const canvas = document.getElementById('sn-canvas');
+        if (!wrap || !canvas) return;
+
+        // Size canvas to container
+        function resizeCanvas() {
+            canvas.width = wrap.clientWidth;
+            canvas.height = wrap.clientHeight;
+            renderSnCanvas();
+        }
+        resizeCanvas();
+
+        // Pan: drag
+        wrap.addEventListener('mousedown', e => {
+            if (e.button !== 0) return;
+            const node = getSnNodeAtPoint(e.offsetX, e.offsetY);
+            if (node) {
+                // Start node drag (will determine click vs drag in mousemove/mouseup)
+                snNodeDragging = true;
+                snNodeDragId = node.id;
+                const world = snScreenToWorld(e.offsetX, e.offsetY);
+                snNodeDragStartWorld = { x: world.x - node.x, y: world.y - node.y };
+                selectSnNode(node.id);
+            } else {
+                snIsDragging = true;
+                snDragStart = { x: e.clientX, y: e.clientY };
+                snDragStartViewport = { x: snViewport.x, y: snViewport.y };
+            }
+        });
+
+        wrap.addEventListener('mousemove', e => {
+            if (snNodeDragging && snNodeDragId && snSelectedWeapon) {
+                const world = snScreenToWorld(e.offsetX, e.offsetY);
+                const nodes = weaponNodesData[snSelectedWeapon].nodes;
+                const node = nodes.find(n => n.id === snNodeDragId);
+                if (node) {
+                    node.x = Math.round(world.x - snNodeDragStartWorld.x);
+                    node.y = Math.round(world.y - snNodeDragStartWorld.y);
+                    // Update the input fields in the panel if visible
+                    const xInput = document.getElementById('snf-x');
+                    const yInput = document.getElementById('snf-y');
+                    if (xInput) xInput.value = node.x;
+                    if (yInput) yInput.value = node.y;
+                    renderSnCanvas();
+                }
+            } else if (snIsDragging) {
+                snViewport.x = snDragStartViewport.x + (e.clientX - snDragStart.x);
+                snViewport.y = snDragStartViewport.y + (e.clientY - snDragStart.y);
+                renderSnCanvas();
+            }
+        });
+
+        wrap.addEventListener('mouseup', () => { snIsDragging = false; snNodeDragging = false; snNodeDragId = null; });
+        wrap.addEventListener('mouseleave', () => { snIsDragging = false; snNodeDragging = false; snNodeDragId = null; });
+
+        // Zoom: wheel
+        wrap.addEventListener('wheel', e => {
+            e.preventDefault();
+            const delta = e.deltaY > 0 ? 0.9 : 1.1;
+            const mouseX = e.offsetX;
+            const mouseY = e.offsetY;
+
+            // Zoom toward mouse position
+            snViewport.x = mouseX - (mouseX - snViewport.x) * delta;
+            snViewport.y = mouseY - (mouseY - snViewport.y) * delta;
+            snViewport.scale = Math.max(0.1, Math.min(2.0, snViewport.scale * delta));
+
+            renderSnCanvas();
+        }, { passive: false });
+    }
+
+    function snWorldToScreen(wx, wy) {
+        return {
+            x: wx * snViewport.scale + snViewport.x,
+            y: wy * snViewport.scale + snViewport.y
+        };
+    }
+
+    function snScreenToWorld(sx, sy) {
+        return {
+            x: (sx - snViewport.x) / snViewport.scale,
+            y: (sy - snViewport.y) / snViewport.scale
+        };
+    }
+
+    function getSnNodeAtPoint(sx, sy) {
+        if (!snSelectedWeapon || !weaponNodesData[snSelectedWeapon]) return null;
+        const nodes = weaponNodesData[snSelectedWeapon].nodes;
+        const world = snScreenToWorld(sx, sy);
+        const r = SN_NODE_RADIUS;
+
+        for (let i = nodes.length - 1; i >= 0; i--) {
+            const node = nodes[i];
+            const dx = world.x - node.x;
+            const dy = world.y - node.y;
+            if (dx * dx + dy * dy <= r * r) return node;
+        }
+        return null;
+    }
+
+    function renderSnCanvas() {
+        const canvas = document.getElementById('sn-canvas');
+        if (!canvas) return;
+        const ctx = canvas.getContext('2d');
+        const W = canvas.width, H = canvas.height;
+
+        ctx.clearRect(0, 0, W, H);
+
+        if (!snSelectedWeapon || !weaponNodesData[snSelectedWeapon]) return;
+        const nodes = weaponNodesData[snSelectedWeapon].nodes;
+        if (!nodes || nodes.length === 0) {
+            ctx.fillStyle = 'rgba(160,160,176,0.5)';
+            ctx.font = '14px Inter, sans-serif';
+            ctx.textAlign = 'center';
+            ctx.fillText('이 무기에는 스킬 노드가 없습니다', W / 2, H / 2);
+            return;
+        }
+
+        // Build lookup
+        const nodeMap = {};
+        nodes.forEach(n => nodeMap[n.id] = n);
+
+        // Draw connection lines first
+        ctx.strokeStyle = SN_LINE_COLOR;
+        ctx.lineWidth = 1.5;
+        nodes.forEach(node => {
+            if (!node.req) return;
+            const parent = nodeMap[node.req];
+            if (!parent) return;
+
+            const from = snWorldToScreen(parent.x, parent.y);
+            const to = snWorldToScreen(node.x, node.y);
+
+            ctx.beginPath();
+            ctx.moveTo(from.x, from.y);
+            ctx.lineTo(to.x, to.y);
+            ctx.stroke();
+        });
+
+        // Draw nodes
+        nodes.forEach(node => {
+            const pos = snWorldToScreen(node.x, node.y);
+            const r = SN_NODE_RADIUS * snViewport.scale;
+            const isSelected = node.id === snSelectedNodeId;
+
+            // Pick colors by nodeType
+            let fillColor = SN_NODE_COLOR;
+            let borderColor = SN_NODE_BORDER;
+            if (node.nodeType === 'socket' || node.isSocket) { fillColor = SN_SOCKET_COLOR; borderColor = SN_SOCKET_BORDER; }
+            else if (node.nodeType === 'ultimate') { borderColor = SN_ULTIMATE_BORDER; }
+            if (isSelected) borderColor = SN_NODE_SELECTED_BORDER;
+
+            // Circle
+            ctx.beginPath();
+            ctx.arc(pos.x, pos.y, r, 0, Math.PI * 2);
+            ctx.fillStyle = fillColor;
+            ctx.fill();
+            ctx.strokeStyle = borderColor;
+            ctx.lineWidth = isSelected ? 3 : 1.5;
+            ctx.stroke();
+
+            // Icon (only if zoomed in enough)
+            if (snViewport.scale > 0.15) {
+                const iconSize = Math.max(10, SN_ICON_SIZE * snViewport.scale);
+                ctx.font = `${iconSize}px serif`;
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillStyle = '#ffffff';
+                ctx.fillText(node.icon || '◆', pos.x, pos.y);
+            }
+
+            // Label below node (only if zoomed in enough)
+            if (snViewport.scale > 0.2) {
+                const labelSize = Math.max(8, SN_LABEL_SIZE * snViewport.scale);
+                ctx.font = `${labelSize}px Inter, sans-serif`;
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'top';
+                ctx.fillStyle = SN_TEXT_COLOR;
+                const label = node.name || node.id;
+                ctx.fillText(label.length > 10 ? label.slice(0, 10) + '…' : label, pos.x, pos.y + r + 3);
+            }
+        });
+    }
+
+    function selectSnNode(nodeId) {
+        snSelectedNodeId = nodeId;
+        renderSnCanvas();
+
+        const node = weaponNodesData[snSelectedWeapon]?.nodes.find(n => n.id === nodeId);
+        renderSnNodePanel(node);
+    }
+
+    function renderSnNodePanel(node) {
+        const panel = document.getElementById('sn-right-panel');
+        if (!panel) return;
+
+        if (!node) {
+            panel.innerHTML = `
+                <div class="sn-right-title">NODE PROPERTIES</div>
+                <div class="sn-right-placeholder">노드를 클릭하면<br>속성이 표시됩니다</div>
+            `;
+            return;
+        }
+
+        const nodeTypes = ['default', 'branch', 'ultimate', 'socket', 'passive'];
+        const typeOptions = nodeTypes.map(t =>
+            `<option value="${t}"${(node.nodeType || 'default') === t ? ' selected' : ''}>${t}</option>`
+        ).join('');
+
+        const allNodeIds = (snSelectedWeapon && weaponNodesData[snSelectedWeapon])
+            ? weaponNodesData[snSelectedWeapon].nodes
+                .filter(n => n.id !== node.id)
+                .map(n => `<option value="${n.id}">${n.name || n.id}</option>`).join('')
+            : '';
+
+        panel.innerHTML = `
+            <div class="sn-right-title">NODE PROPERTIES</div>
+            <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px">
+                <span id="sn-icon-preview" style="font-size:1.6rem">${node.icon || '◆'}</span>
+                <div>
+                    <div style="font-size:0.82rem;color:var(--text-main)">${node.name || node.id}</div>
+                    <div style="font-size:0.7rem;color:var(--text-dim)">${node.id}</div>
+                </div>
+            </div>
+            <div class="form-group"><label>ID</label><input type="text" id="snf-id" value="${node.id}" /></div>
+            <div class="form-group"><label>이름</label><input type="text" id="snf-name" value="${node.name || ''}" /></div>
+            <div class="form-group"><label>아이콘</label><input type="text" id="snf-icon" value="${node.icon || ''}" oninput="document.getElementById('sn-icon-preview').textContent=this.value||'◆'" /></div>
+            <div class="form-group"><label>설명</label><textarea id="snf-desc" rows="3" style="height:60px;resize:none">${node.desc || ''}</textarea></div>
+            <div class="form-group"><label>노드 타입</label>
+                <select id="snf-type">${typeOptions}</select>
+            </div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+                <div class="form-group"><label>X 좌표</label><input type="number" id="snf-x" value="${node.x}" /></div>
+                <div class="form-group"><label>Y 좌표</label><input type="number" id="snf-y" value="${node.y}" /></div>
+            </div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+                <div class="form-group"><label>코스트</label><input type="number" id="snf-cost" value="${node.cost ?? 1}" /></div>
+                <div class="form-group"><label>최대레벨</label><input type="number" id="snf-maxlevel" value="${node.maxLevel ?? 1}" /></div>
+            </div>
+            <div class="form-group"><label>선행 노드 (req)</label>
+                <input type="text" id="snf-req" value="${node.req || ''}" list="snf-req-list" placeholder="없으면 빈칸으로 두세요" />
+                <datalist id="snf-req-list">${allNodeIds}</datalist>
+            </div>
+            <button class="btn-save" onclick="applySnNodeEdit()" style="width:100%;margin-top:4px">적용</button>
+        `;
+    }
+
+    function applySnNodeEdit() {
+        if (!snSelectedWeapon || !snSelectedNodeId) return;
+
+        const nodes = weaponNodesData[snSelectedWeapon].nodes;
+        const idx = nodes.findIndex(n => n.id === snSelectedNodeId);
+        if (idx === -1) return;
+
+        const oldId = snSelectedNodeId;
+        const newId = document.getElementById('snf-id').value.trim();
+
+        // Validate: no empty id, no duplicate id (except self)
+        if (!newId) { alert('ID는 비울 수 없습니다.'); return; }
+        if (newId !== oldId && nodes.some(n => n.id === newId)) {
+            alert('같은 무기 내에 이미 존재하는 노드 ID입니다: ' + newId);
+            return;
+        }
+
+        const updated = {
+            ...nodes[idx],
+            id: newId,
+            name: document.getElementById('snf-name').value,
+            icon: document.getElementById('snf-icon').value,
+            desc: document.getElementById('snf-desc').value,
+            nodeType: document.getElementById('snf-type').value,
+            x: parseInt(document.getElementById('snf-x').value) || 0,
+            y: parseInt(document.getElementById('snf-y').value) || 0,
+            cost: parseInt(document.getElementById('snf-cost').value) || 1,
+            maxLevel: parseInt(document.getElementById('snf-maxlevel').value) || 1,
+            req: document.getElementById('snf-req').value.trim() || undefined,
+        };
+        // Clean up undefined req
+        if (!updated.req) delete updated.req;
+
+        // If ID changed, update any other nodes that req'd the old id
+        if (newId !== oldId) {
+            nodes.forEach(n => {
+                if (n.req === oldId) n.req = newId;
+            });
+        }
+
+        nodes[idx] = updated;
+        snSelectedNodeId = newId;
+
+        renderSnCanvas();
+        renderSnNodePanel(updated);
+        saveWeaponNodesToLocal();
+        showToast('노드가 업데이트되었습니다.');
+    }
+
+    function addSnNode() {
+        if (!snSelectedWeapon) {
+            alert('먼저 무기를 선택하세요.');
+            return;
+        }
+
+        const nodes = weaponNodesData[snSelectedWeapon]?.nodes;
+        if (!nodes) return;
+
+        // Generate a unique ID
+        let newId = snSelectedWeapon + '_Node_1';
+        let counter = 2;
+        while (nodes.some(n => n.id === newId)) {
+            newId = snSelectedWeapon + '_Node_' + counter++;
+        }
+
+        // Place new node in the center of the current viewport
+        const canvas = document.getElementById('sn-canvas');
+        const centerX = canvas ? canvas.width / 2 : 400;
+        const centerY = canvas ? canvas.height / 2 : 300;
+        const world = snScreenToWorld(centerX, centerY);
+
+        const newNode = {
+            id: newId,
+            name: '새 노드',
+            desc: '',
+            icon: '◆',
+            x: Math.round(world.x),
+            y: Math.round(world.y),
+            cost: 1,
+            maxLevel: 1,
+            nodeType: 'default'
+            // req is absent (no prerequisite)
+        };
+
+        nodes.push(newNode);
+        renderSnCanvas();
+        selectSnNode(newId);
+        saveWeaponNodesToLocal();
+        showToast('새 노드가 추가되었습니다: ' + newId);
+    }
+
+    function deleteSnNode() {
+        if (!snSelectedWeapon || !snSelectedNodeId) {
+            alert('삭제할 노드를 먼저 선택하세요.');
+            return;
+        }
+
+        const nodes = weaponNodesData[snSelectedWeapon]?.nodes;
+        if (!nodes) return;
+
+        const nodeToDelete = nodes.find(n => n.id === snSelectedNodeId);
+        if (!nodeToDelete) return;
+
+        // Check which nodes reference this node as req
+        const dependents = nodes.filter(n => n.req === snSelectedNodeId);
+
+        let confirmMsg = `"${nodeToDelete.name || snSelectedNodeId}" 노드를 삭제하시겠습니까?`;
+        if (dependents.length > 0) {
+            const names = dependents.map(n => n.name || n.id).join(', ');
+            confirmMsg += `\n\n⚠️ 다음 노드가 이 노드를 선행 조건으로 참조하고 있습니다:\n${names}\n\n삭제 시 해당 노드들의 req가 제거됩니다.`;
+        }
+
+        if (!confirm(confirmMsg)) return;
+
+        // Remove req references from dependent nodes
+        dependents.forEach(n => { delete n.req; });
+
+        // Remove the node
+        const idx = nodes.findIndex(n => n.id === snSelectedNodeId);
+        if (idx !== -1) nodes.splice(idx, 1);
+
+        snSelectedNodeId = null;
+        renderSnCanvas();
+        renderSnNodePanel(null);
+        saveWeaponNodesToLocal();
+        showToast('노드가 삭제되었습니다.');
+    }
+
+    // ===== WEAPON NODES VALIDATION =====
+    function validateWeaponNodes(weaponId) {
+        const errors = [];
+        const nodeData = weaponNodesData[weaponId];
+        if (!nodeData || !nodeData.nodes) return errors;
+
+        const nodes = nodeData.nodes;
+        const ids = new Set();
+
+        nodes.forEach((node, i) => {
+            const label = `[${node.name || node.id || 'Node#' + i}]`;
+
+            // 1. Duplicate ID check
+            if (!node.id) {
+                errors.push(`${label} ID가 없습니다.`);
+            } else if (ids.has(node.id)) {
+                errors.push(`${label} ID 중복: "${node.id}"`);
+            } else {
+                ids.add(node.id);
+            }
+
+            // 2. req references a non-existent node
+            if (node.req && !nodes.some(n => n.id === node.req)) {
+                errors.push(`${label} 선행 노드 "${node.req}"가 존재하지 않습니다.`);
+            }
+        });
+
+        // 3. Circular reference detection (DFS)
+        const nodeMap = {};
+        nodes.forEach(n => nodeMap[n.id] = n);
+
+        function hasCycle(startId, visited = new Set(), stack = new Set()) {
+            if (stack.has(startId)) return true;
+            if (visited.has(startId)) return false;
+            visited.add(startId);
+            stack.add(startId);
+            const node = nodeMap[startId];
+            if (node?.req && nodeMap[node.req]) {
+                if (hasCycle(node.req, visited, stack)) return true;
+            }
+            stack.delete(startId);
+            return false;
+        }
+
+        nodes.forEach(node => {
+            if (node.id && hasCycle(node.id)) {
+                errors.push(`[${node.name || node.id}] 순환 참조가 감지되었습니다.`);
+            }
+        });
+
+        // 4. Socket type: only 1 per weapon
+        const sockets = nodes.filter(n => n.nodeType === 'socket' || n.isSocket);
+        if (sockets.length > 1) {
+            errors.push(`소켓 노드가 ${sockets.length}개입니다. 무기당 최대 1개만 허용됩니다.`);
+        }
+
+        return errors;
+    }
+
+    function validateAndShowErrors() {
+        if (!snSelectedWeapon) {
+            alert('검증할 무기를 먼저 선택하세요.');
+            return;
+        }
+
+        const errors = validateWeaponNodes(snSelectedWeapon);
+
+        if (errors.length === 0) {
+            showToast('✅ 검증 통과: 오류 없음');
+        } else {
+            alert('❌ 검증 오류 ' + errors.length + '건:\n\n' + errors.join('\n'));
+        }
+    }
+
+    function exportWeaponNodes() {
+        // Validate all weapons before export
+        const allErrors = [];
+        Object.keys(weaponNodesData).forEach(weaponId => {
+            const errors = validateWeaponNodes(weaponId);
+            errors.forEach(e => allErrors.push(`[${weaponId}] ${e}`));
+        });
+
+        if (allErrors.length > 0) {
+            const proceed = confirm(
+                '❌ 내보내기 전 검증 오류가 발견되었습니다 (' + allErrors.length + '건):\n\n' +
+                allErrors.slice(0, 10).join('\n') +
+                (allErrors.length > 10 ? '\n...(이하 생략)' : '') +
+                '\n\n그래도 내보내시겠습니까?'
+            );
+            if (!proceed) return;
+        }
+
+        const output = {
+            weapons: {}
+        };
+
+        Object.entries(weaponNodesData).forEach(([weaponId, data]) => {
+            output.weapons[weaponId] = {
+                nodes: data.nodes || []
+            };
+        });
+
+        const blob = new Blob([JSON.stringify(output, null, 2)], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = '03_weapon_nodes.json';
+        a.click();
+        URL.revokeObjectURL(url);
+        showToast('03_weapon_nodes.json 내보내기 완료');
+    }
+
+    function saveWeaponNodesToLocal() {
+        try {
+            const output = { weapons: {} };
+            Object.entries(weaponNodesData).forEach(([id, data]) => {
+                output.weapons[id] = { nodes: data.nodes || [] };
+            });
+            localStorage.setItem('weaponTool_nodes', JSON.stringify(output));
+        } catch(e) {
+            console.warn('Failed to save nodes to localStorage:', e);
+        }
+    }
+
+    loadFromFetch();
+</script>
+
+</body>
+</html>

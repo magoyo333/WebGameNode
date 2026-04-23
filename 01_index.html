@@ -1,0 +1,889 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=0, viewport-fit=cover">
+    <title>Nodebuster Web - Special Walls Edition</title>
+    <link rel="stylesheet" href="01_style.css?v=10">
+</head>
+
+<body>
+    <!-- Top HUD for Level/XP/SP -->
+    <div id="hud" class="hidden">
+        <div id="hud-level">레벨 01</div>
+        <div id="hud-xp">경험치: 0 / 50</div>
+        <div id="hud-auto-weapons" style="display:flex; gap:8px; margin: 0 15px; padding: 4px; background: rgba(0,0,0,0.3); border-radius: 4px;">
+            <div id="hud-auto-0" style="width:24px; height:24px; border:1px dashed #555; border-radius:3px; display:flex; align-items:center; justify-content:center; font-size:12px;"></div>
+            <div id="hud-auto-1" style="width:24px; height:24px; border:1px dashed #555; border-radius:3px; display:flex; align-items:center; justify-content:center; font-size:12px;"></div>
+        </div>
+        <div id="hud-sp">SP: 0</div>
+        <div id="hud-shards" style="color:#e066ff;">✦ 0</div>
+        
+    </div>
+
+    <!-- Main Game Canvas (centered in viewport; scales down on short screens) -->
+    <div id="game-viewport">
+        <canvas id="gameCanvas"></canvas>
+    </div>
+
+    <!-- Custom Cursor -->
+    <div id="custom-cursor"></div>
+
+    <!-- UI Overlay container -->
+    <div id="ui-layer">
+
+        <!-- Lobby / Start Panel -->
+        <div id="start-panel" class="panel">
+            <h1 class="neon-title">NODEBUSTER</h1>
+            <p class="subtitle">SPECIAL WALLS EDITION</p>
+            <button id="btn-start" class="neon-button">게임 시작</button>
+            <button id="btn-skill-tree" class="neon-button secondary" style="margin-top:10px;">글로벌 스킬</button>
+
+            <button id="btn-observatory" class="neon-button observation"
+                style="margin-top:10px; border-color:#cc66ff; color:#cc66ff; text-shadow: 0 0 5px #cc66ff;">차원 관측소 진입</button>
+
+
+            <button id="btn-mine" class="neon-button warning locked-feature"
+                style="margin-top:10px; border-color:#8a2be2; color:#8a2be2; text-shadow: 0 0 5px #8a2be2;">코어 광산 진입</button>
+            <div id="mine-time-display" style="font-family:'Orbitron',sans-serif; font-size:0.7rem; color:#8a2be2; margin-top:4px; letter-spacing:1px; display:none;">⏱️ 00:00</div>
+            <!-- Mine Level Selector -->
+            <div id="mine-level-selector" class="locked-feature"
+                style="margin-top:8px;padding:8px 14px;background:rgba(138,43,226,0.08);border:1px solid #8a2be299;border-radius:6px;display:flex;flex-direction:column;align-items:center;gap:6px;">
+                <div style="font-family:'Orbitron',sans-serif;font-size:0.62rem;color:#8a2be2;letter-spacing:2px;">광산 레벨</div>
+                <div id="mine-level-buttons" style="display:flex;gap:6px;"></div>
+                <div id="mine-xp-display"
+                    style="font-family:'Orbitron',sans-serif;font-size:0.58rem;color:#aa88cc;letter-spacing:1px;">광산 경험치: 0</div>
+            </div>
+            <button id="btn-test-map" class="neon-button warning"
+                style="margin-top:10px; border-color:#ffcc00; color:#ffcc00; text-shadow: 0 0 5px #ffcc00;">테스트 맵 실행</button>
+
+            <button id="btn-shop" class="neon-button"
+                style="margin-top:10px; border-color:#ffd700; color:#ffd700; text-shadow: 0 0 5px #ffd700;">상점</button>
+            <button id="btn-facility" class="neon-button locked-feature"
+                style="margin-top:10px; border-color:#00ff88; color:#00ff88; text-shadow: 0 0 5px #00ff88;">연구소</button>
+        </div>
+
+        <!-- Skill Tree Panel (RPG Style) -->
+        <div id="skill-panel" class="panel hidden"
+            style="width:92%;height:88%;padding:0;overflow:hidden;display:flex;flex-direction:row;border-radius:4px;border:3px solid #2a2a3a;background:#0a0a12;">
+
+            <!-- Left Stat Panel -->
+            <div id="skill-stat-panel">
+                <div class="skill-stat-header">스킬 업그레이드</div>
+                <div class="skill-stat-row">
+                    <span class="skill-stat-icon" style="color:#ff4455;">♥</span>
+                    <div class="skill-stat-bar-wrap">
+                        <div class="skill-stat-bar" id="stat-bar-hp" style="background:#c0392b;width:0%;"></div>
+                    </div>
+                    <span class="skill-stat-val" id="stat-val-hp" style="color:#ff4455;">0</span>
+                </div>
+                <div class="skill-stat-row">
+                    <span class="skill-stat-icon" style="color:#cc66ff;">✦</span>
+                    <div class="skill-stat-bar-wrap">
+                        <div class="skill-stat-bar" id="stat-bar-mp" style="background:#8833cc;width:0%;"></div>
+                    </div>
+                    <span class="skill-stat-val" id="stat-val-mp" style="color:#cc66ff;">0</span>
+                </div>
+                <div class="skill-stat-row">
+                    <span class="skill-stat-icon" style="color:#dddd44;font-size:10px;letter-spacing:-1px;">SP</span>
+                    <div class="skill-stat-bar-wrap" style="flex:1;"></div>
+                    <span class="skill-stat-val" id="stat-val-sp" style="color:#dddd44;">0</span>
+                </div>
+                <div class="skill-stat-row">
+                    <span class="skill-stat-icon" style="color:#ffd700;font-size:10px;font-weight:bold;">골드</span>
+                    <div class="skill-stat-bar-wrap" style="flex:1;"></div>
+                    <span class="skill-stat-val" id="stat-val-gold" style="color:#ffd700;">0</span>
+                </div>
+                <div style="flex:1;"></div>
+                <!-- Jewel, Item Skill & Inventory Buttons -->
+                <button id="btn-to-jewels" class="skill-panel-btn inv-btn" style="border-color: #ffaa00; color: #ffcc00; margin-bottom: 5px;">쥬얼</button>
+                <button id="btn-to-item-skills" class="skill-panel-btn inv-btn" style="border-color: #00ffff; color: #00ffff; margin-bottom: 5px;">아이템 스킬</button>
+                <button id="btn-to-inventory" class="skill-panel-btn inv-btn" style="margin-bottom: 5px;">인벤토리</button>
+                <button id="btn-reset-skills" class="skill-panel-btn reset-btn" style="margin-bottom: 5px;">초기화</button>
+                <button id="btn-back" class="skill-panel-btn back-btn" style="margin-bottom: 5px;">뒤로가기</button>
+            </div>
+
+
+
+            <!-- Tree Viewport -->
+            <div id="skill-tree-viewport" style="flex-grow:1;position:relative;overflow:hidden;cursor:grab;">
+                <div id="skill-tree-content"
+                    style="position:absolute;top:0;left:0;transform-origin:0 0;width:0;height:0;transition:transform 0.05s linear;">
+                    <svg id="skill-tree-svg"
+                        style="position:absolute;top:0;left:0;pointer-events:none;width:3000px;height:3000px;"></svg>
+
+                    <!-- Central Weapon Socket -->
+                                        <!-- Core Node (SP Origin) -->
+                    <div class="skill-node" id="node-Core" data-weapon="global" data-id="Core" data-cost="0"
+                        data-x="1500" data-y="1500" data-icon="🔮"
+                        data-name="코어 (근원)" data-desc="스킬 트리의 근원입니다. 기본적으로 활성화되어 있습니다."
+                        data-max-level="1" style="z-index: 40 !important;">🔮</div>
+
+                    <!-- Auto Blaster Skills / Left Branch -->
+                    <!-- Skill Nodes (Generated dynamically via JS) -->
+                    <!-- Nodes will be injected here -->
+                </div>
+            </div>
+
+            <!-- Jewel Inventory Overlay -->
+            <div id="jewel-panel-overlay" class="hidden">
+                <div style="display: flex; justify-content: space-between; align-items: center;">
+                    <h2 style="margin: 0; color: #ffaa00; font-size: 1.2rem;">JEWEL INVENTORY</h2>
+                    <button class="neon-button" id="btn-close-jewels" style="margin: 0; padding: 5px 12px; font-size: 0.8rem; border-color: #ff3333; color: #ff3333;">CLOSE</button>
+                </div>
+                <div class="jewel-grid" id="jewel-inventory-grid">
+                    <!-- Jewels injected via JS -->
+                </div>
+                <div id="jewel-detail-info" style="font-size: 0.8rem; color: #aaa; background: rgba(0,0,0,0.4); padding: 10px; border-radius: 4px; border: 1px solid #333;">
+                    Select or drag a jewel to see details.
+                </div>
+            </div>
+
+
+            <!-- RPG Tooltip -->
+            <div id="skill-tooltip" class="hidden">
+                <div id="sk-tip-header">
+                    <span id="sk-tip-icon">&#9889;</span>
+                    <span id="sk-tip-name">SKILL NAME</span>
+                </div>
+                <div id="sk-tip-desc">설명이 여기에 표시됩니다.</div>
+                <div id="sk-tip-level">Lv. 0 / 1</div>
+                <div id="sk-tip-cost-row">
+                    <span class="sk-tip-cost-icon">SP</span>
+                    <div id="sk-tip-cost-bar-wrap">
+                        <div id="sk-tip-cost-bar"></div>
+                        <span id="sk-tip-cost-label">0 / 0</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Right-bottom Control Buttons (Fixed Position in Skill Panel) -->
+            <div style="position:absolute; bottom:20px; right:20px; z-index:1001;">
+                <button id="btn-skill-to-game" class="neon-button" 
+                    style="font-size:1.2rem; padding: 12px 24px; border-color: #00ffff; box-shadow: 0 0 15px rgba(0,255,255,0.4);">
+                    TO GAME
+                </button>
+            </div>
+        </div>
+
+        <!-- Weapon Skill Tree Panel -->
+        <div id="weapon-skill-panel" class="panel hidden"
+            style="width:92%;height:88%;padding:0;overflow:hidden;display:flex;flex-direction:row;border-radius:4px;border:3px solid #00ffff;background:#050d12;">
+
+            <!-- Left Stat Panel -->
+            <div id="weapon-skill-stat-panel" style="width: 250px; background: rgba(0,0,0,0.8); border-right: 2px solid #00ffff; display: flex; flex-direction: column; padding: 15px;">
+                <div class="skill-stat-header" style="color: #00ffff; border-bottom: 1px solid #00ffff;">무기 강화 (골드)</div>
+                <div class="skill-stat-row" style="margin-top: 15px;">
+                    <span class="skill-stat-icon" style="color:#ffd700;font-size:10px;font-weight:bold;">골드</span>
+                    <div class="skill-stat-bar-wrap" style="flex:1;"></div>
+                    <span class="skill-stat-val" id="wpn-stat-val-gold" style="color:#ffd700; font-size:1.5rem;">0</span>
+                </div>
+                <!-- Mini Weapon Info -->
+                <div style="margin-top: 30px; font-family: 'Orbitron', sans-serif;">
+                    <div style="font-size: 0.8rem; color: #888;">EQUIPPED WEAPON</div>
+                    <div id="wpn-skill-equipped-name" style="font-size: 1.2rem; color: #fff; font-weight: bold; margin-top: 5px;">NONE</div>
+                </div>
+                
+                <div style="flex:1;"></div>
+                <button id="btn-wpn-to-inventory" class="skill-panel-btn inv-btn" style="margin-bottom: 5px;">무기 교체 (인벤토리)</button>
+                <button id="btn-wpn-reset-skills" class="skill-panel-btn reset-btn" style="margin-bottom: 5px;">초기화</button>
+                <button id="btn-weapon-skill-back" class="skill-panel-btn back-btn" style="margin-bottom: 5px;">뒤로가기</button>
+            </div>
+
+            <!-- Tree Viewport -->
+            <div id="weapon-skill-tree-viewport" style="flex-grow:1;position:relative;overflow:hidden;cursor:grab;">
+                <div id="weapon-skill-tree-content"
+                    style="position:absolute;top:0;left:0;transform-origin:0 0;width:0;height:0;transition:transform 0.05s linear;">
+                    <svg id="weapon-skill-tree-svg"
+                        style="position:absolute;top:0;left:0;pointer-events:none;width:3000px;height:3000px;"></svg>
+
+                    <div id="node-WeaponSocket" class="skill-node socket" data-id="WeaponSocket" data-weapon="global" data-x="1100" data-y="1500" data-icon="🏹" data-name="WEAPON CORE" data-desc="장착한 무기의 중심 노드입니다." data-cost="0" data-max-level="1" style="position: absolute; left: 1100px; top: 1500px; transform: translate(-50%, -50%); display: flex; flex-direction: column; align-items: center; z-index: 10; width: 60px; height: 60px; justify-content: center;">
+                        <span id="weapon-socket-icon" class="weapon-socket-icon"
+                            style="font-size: 40px; text-shadow: 0 0 15px #00ffff; pointer-events: none;">🏹</span>
+                        <div id="weapon-socket-name" class="weapon-socket-name" style="font-family: 'Orbitron', sans-serif; font-size: 14px; font-weight: bold; color: #fff; background: rgba(0,0,0,0.7); padding: 2px 8px; border-radius: 4px; margin-top: 5px;">WEAPON</div>
+                    </div>
+                </div>
+            </div>
+
+            <div style="position:absolute; bottom:20px; right:20px; z-index:1001;">
+                <button id="btn-wpn-skill-to-game" class="neon-button" 
+                    style="font-size:1.2rem; padding: 12px 24px; border-color: #00ffff; box-shadow: 0 0 15px rgba(0,255,255,0.4);">
+                    TO GAME
+                </button>
+            </div>
+        </div>
+
+
+
+
+
+        <!-- Weapon Hover Tooltip -->
+        <div id="weapon-tooltip" class="hidden">
+            <div id="wpn-tip-header">
+                <span id="wpn-tip-icon">🏹</span>
+                <span id="wpn-tip-name">WEAPON NAME</span>
+            </div>
+            <div id="wpn-tip-grade" class="wpn-tip-section" style="color:#fff; border-bottom:1px solid #333;">
+                Grade: <span id="wpn-tip-grade-text">Normal</span>
+            </div>
+            <div id="wpn-tip-stats" class="wpn-tip-section">
+                <!-- Stats injected via JS -->
+            </div>
+            <div id="wpn-tip-desc" class="wpn-tip-section">
+                <!-- Short mechanic desc -->
+            </div>
+        </div>
+
+        <!-- In-Game Score overlay -->
+        <div id="ingame-hud" class="hidden">
+            <div id="wave-text">웨이브: 1</div>
+
+            <!-- 좌측 레벨/경험치 패널 -->
+            <div id="ingame-level-panel">
+                <div class="ingame-level-row">레벨 <span id="ingame-level">1</span></div>
+                <div class="ingame-xp-bar-wrap">
+                    <div id="ingame-xp-bar"></div>
+                </div>
+                <div class="ingame-xp-text"><span id="ingame-xp">0</span> / <span id="ingame-xp-req">50</span> 경험치</div>
+                <div id="gold-text">골드: 0</div>
+                <div id="shard-text" style="color:#e066ff; margin-top:2px;">✦ 0</div>
+                <div id="core-text" style="color:#00ffaa; margin-top:2px; font-weight:bold; text-shadow: 0 0 5px #00ffaa;">💎 0</div>
+                
+                <!-- 차원 관측소 전용 아이템 버튼 -->
+                <button id="btn-obs-items" class="neon-button hidden" 
+                    style="margin-top:10px; width:100%; font-size:0.75rem; border-color:#cc66ff; color:#cc66ff; text-shadow:0 0 5px #cc66ff; background:rgba(204,102,255,0.1);">
+                    🌀 차원 업그레이드
+                </button>
+                <button id="btn-obs-tower-info" class="neon-button hidden" 
+                    style="margin-top:5px; width:100%; font-size:0.75rem; border-color:#00ffff; color:#00ffff; text-shadow:0 0 5px #00ffff; background:rgba(0,255,255,0.1);">
+                    📡 포탑 정보
+                </button>
+            </div>
+
+            <!-- 차원 관측소 업그레이드 패널 -->
+            <div id="obs-upgrade-panel" class="panel hidden" 
+                style="position:absolute; top:50%; left:200px; transform:translateY(-50%); width:320px; background:rgba(10,10,20,0.95); border:2px solid #cc66ff; box-shadow:0 0 20px rgba(204,102,255,0.3); border-radius:8px; padding:20px; z-index:1000; pointer-events:auto;">
+                <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid #cc66ff; padding-bottom:10px; margin-bottom:15px;">
+                    <h3 style="margin:0; color:#cc66ff; font-family:'Orbitron',sans-serif; font-size:1.1rem; letter-spacing:1px;">차원 공방</h3>
+                    <button id="btn-close-obs-upgrades" style="background:none; border:none; color:#cc66ff; cursor:pointer; font-size:1.2rem;">×</button>
+                </div>
+                <div id="obs-upgrade-list" style="display:flex; flex-direction:column; gap:12px; max-height:400px; overflow-y:auto;">
+                    <!-- 업그레이드 항목들이 여기 주입됩니다 -->
+                </div>
+                <div style="margin-top:15px; padding-top:10px; border-top:1px solid rgba(204,102,255,0.3); display:flex; justify-content:space-between; align-items:center;">
+                    <span style="font-size:0.8rem; color:#aaa;">보유 파편:</span>
+                    <span id="obs-shard-count" style="color:#e066ff; font-weight:bold; font-size:1.1rem;">✦ 0</span>
+                </div>
+            </div>
+
+            <!-- 차원 관측소 포탑 정보 상세 패널 (팝업 방식) -->
+            <div id="obs-tower-panel" class="panel hidden" 
+                style="position:fixed; top:50%; left:50%; transform:translate(-50%, -50%); width:480px; min-height:500px; background:rgba(10,10,25,0.98); border:2px solid #00ffff; box-shadow:0 0 30px rgba(0,255,255,0.2); border-radius:12px; padding:25px; z-index:1100; pointer-events:auto; backdrop-filter:blur(10px);">
+                <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:2px solid rgba(0,255,255,0.3); padding-bottom:12px; margin-bottom:20px;">
+                    <h2 style="margin:0; color:#00ffff; font-family:'Orbitron',sans-serif; font-size:1.4rem; text-shadow:0 0 10px #00ffff;">📡 TOWER ANALYTICS</h2>
+                    <button id="btn-close-obs-tower" style="background:none; border:none; color:#00ffff; cursor:pointer; font-size:1.5rem; font-weight:bold;">×</button>
+                </div>
+
+                <!-- 탭 리스트 -->
+                <div style="display:flex; gap:10px; margin-bottom:20px;">
+                    <button class="obs-tab active" data-tab="status">STATUS</button>
+                    <button class="obs-tab" data-tab="inventory">INVENTORY</button>
+                    <button class="obs-tab" data-tab="skills">DIMENSION SKILLS</button>
+                    <button class="obs-tab" data-tab="enhance">⚒️ 강화</button>
+                </div>
+
+                <!-- 탭 콘텐츠 -->
+                <div id="obs-tower-tab-content" style="max-height:450px; overflow-y:auto; padding-right:10px;">
+                    <!-- 내용 동적 로드 -->
+                </div>
+            </div>
+
+            <!-- Gauges Container -->
+            <div id="gauges-hud">
+                <!-- Boss HUD relocated to TOP of gauges for clarity -->
+                <div id="boss-hud" class="gauge-wrapper hidden" style="margin-bottom: 5px;">
+                    <div class="gauge-label" id="boss-name" style="color:#ff00ff; text-shadow:0 0 10px #ff00ff; font-weight: bold;">보스 체력</div>
+                    <div id="boss-hp-gauge" class="gauge continuous-gauge" style="border-color: #ff00ff !important; background: rgba(30, 0, 30, 0.8) !important; width: 220px; height: 18px;">
+                        <div id="boss-hp-bar" class="gauge-fill" style="background: linear-gradient(90deg, #ff00ff, #ff66ff) !important; box-shadow: 0 0 8px #ff00ff !important; width: 100%;"></div>
+                        <span id="boss-hp-text" class="gauge-text" style="line-height: 18px; font-size: 11px;">상태: 활성화</span>
+                    </div>
+                </div>
+
+                <div class="gauge-wrapper">
+                    <div class="gauge-label">웨이브 진행 (처치 수)</div>
+                    <div id="wave-gauge" class="gauge continuous-gauge">
+                        <div id="wave-fill" class="gauge-fill wave-fill-color"></div>
+                        <span id="wave-text-gauge" class="gauge-text">0 / 10</span>
+                    </div>
+                </div>
+                <div class="gauge-wrapper">
+                    <div class="gauge-label" title="Aggressive enemies only. Static boxes and nodes do not count.">패배 위험도 (생존 적 수)</div>
+                    <div id="danger-gauge" class="gauge continuous-gauge">
+                        <div id="danger-fill" class="gauge-fill"></div>
+                        <span id="danger-text" class="gauge-text">0 / 10</span>
+                    </div>
+                </div>
+            </div>
+
+            <div id="obs-tower-xp-hud" class="hidden">
+                <div class="obs-tower-xp-header">
+                    <span id="obs-tower-level-label">TOWER LV.1</span>
+                    <span id="obs-tower-xp-text">0 / 50 XP</span>
+                </div>
+                <div class="obs-tower-xp-bar">
+                    <div id="obs-tower-xp-fill" class="obs-tower-xp-fill"></div>
+                </div>
+            </div>
+
+            <button id="btn-ingame-back" class="neon-button"
+                style="position:absolute;top:20px;right:20px;margin:0;padding:5px 15px;font-size:0.8rem;border-color:#00ffff;color:#00ffff;box-shadow:0 0 5px #00ffff;pointer-events:auto;">&lt;
+                BACK TO MENU</button>
+        </div> <!-- End of ingame-hud -->
+
+        <!-- Mine Mode HUD (Moved outside ingame-hud to avoid clipping the timer text) -->
+        <div id="mine-hud" class="hidden"
+            style="position:absolute;top:20px;left:50%;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;pointer-events:none;z-index:10;">
+            <div id="mine-countdown"
+                style="font-family:'Orbitron',sans-serif;font-size:3rem;font-weight:bold;color:#ffaa00;text-shadow:0 0 20px #ffaa00,0 0 40px #ff6600;letter-spacing:4px;">
+                3:00</div>
+            <div
+                style="font-family:'Orbitron',sans-serif;font-size:0.75rem;color:#ffaa00;letter-spacing:2px;margin-top:-5px;">
+                채굴 남은 시간</div>
+            <div
+                style="margin-top:15px;display:flex;gap:25px;background:rgba(0,0,0,0.7);border:1px solid #ffaa00;border-radius:4px;padding:8px 18px;">
+                <div style="text-align:center;">
+                    <div style="font-family:'Orbitron',sans-serif;font-size:0.65rem;color:#aaa;letter-spacing:1px;">
+                        골드</div>
+                    <div id="mine-gold-counter"
+                        style="font-family:'Orbitron',sans-serif;font-size:1.2rem;font-weight:bold;color:#ffd700;text-shadow:0 0 8px #ffd700;">
+                        0</div>
+                </div>
+                <div style="text-align:center;">
+                    <div style="font-family:'Orbitron',sans-serif;font-size:0.65rem;color:#aaa;letter-spacing:1px;">
+                        샤드</div>
+                    <div id="mine-shards-counter"
+                        style="font-family:'Orbitron',sans-serif;font-size:1.2rem;font-weight:bold;color:#e066ff;text-shadow:0 0 8px #e066ff;">
+                        0</div>
+                </div>
+                <div style="text-align:center;">
+                    <div style="font-family:'Orbitron',sans-serif;font-size:0.65rem;color:#aaa;letter-spacing:1px;">
+                        노드</div>
+                    <div id="mine-nodes-counter"
+                        style="font-family:'Orbitron',sans-serif;font-size:1.2rem;font-weight:bold;color:#ff9900;text-shadow:0 0 8px #ff9900;">
+                        0</div>
+                </div>
+            </div>
+        </div>
+
+        <div id="qa-container" style="position:fixed;top:15%;right:20px;z-index:9999;pointer-events:none;">
+            <button id="btn-qa-toggle"
+                style="pointer-events:auto;background:rgba(0,0,0,0.85);border:2px solid #ff6600;color:#ff6600;font-family:'Orbitron',sans-serif;font-size:18px;font-weight:bold;padding:8px 16px;border-radius:4px;cursor:grab;letter-spacing:1px;position:relative;width:120px;float:right;">
+                🔧 QA
+            </button>
+            <div id="qa-panel" class="hidden"
+                style="position:relative;top:5px;background:rgba(10,10,15,0.95);border:2px solid #ff6600;border-radius:4px;padding:6px;display:flex;flex-direction:column;gap:4px;width:180px;max-width:180px;min-width:120px;box-sizing:border-box;pointer-events:auto;box-shadow:0 0 20px rgba(255,100,0,0.3);clear:both;">
+                <div
+                    style="font-family:'Orbitron',sans-serif;font-size:9px;color:#ff6600;letter-spacing:2px;border-bottom:1px solid rgba(255,100,0,0.4);padding-bottom:4px;">
+                    🔧 QA / 디버그</div>
+
+                <!-- 탭 메뉴 버튼 -->
+                <div style="display:flex; gap:5px; margin-bottom:5px;">
+                    <button id="qa-tab-general" class="qa-btn"
+                        style="flex:1; border-color:#ff9900; background:rgba(255,153,0,0.2);">기본 설정</button>
+                    <button id="qa-tab-monster" class="qa-btn" style="flex:1;">몬스터 소환</button>
+                    <button id="qa-tab-stats" class="qa-btn" style="flex:1; border-color:#00ffff; color:#00ffff;">기록 통계</button>
+                </div>
+
+                <!-- 통계 탭 콘텐츠 -->
+                <div id="qa-content-stats" style="display:none; flex-direction:column; gap:8px;">
+                    <div style="font-family:'Orbitron',sans-serif;font-size:11px;color:#00ffff;display:flex;justify-content:space-between;border-bottom:1px dashed #00ffff;padding-bottom:2px;">
+                        <span>총 누적 데미지</span><span id="qa-detail-dmg">0</span>
+                    </div>
+                    <div style="font-family:'Orbitron',sans-serif;font-size:11px;color:#ffd700;display:flex;justify-content:space-between;border-bottom:1px dashed #ffd700;padding-bottom:2px;">
+                        <span>총 획득 골드</span><span id="qa-detail-gold">0</span>
+                    </div>
+                    <div style="font-family:'Orbitron',sans-serif;font-size:11px;color:#00ff88;display:flex;justify-content:space-between;border-bottom:1px dashed #00ff88;padding-bottom:2px;">
+                        <span>오픈 타이머</span><span id="qa-detail-time">00:00:00</span>
+                    </div>
+                </div>
+
+                <!-- 기본 탭 콘텐츠 -->
+                <div id="qa-content-general" style="display:flex; flex-direction:column; gap:8px;">
+                    <button class="qa-btn" id="qa-wave-clear">🎯 웨이브 클리어</button>
+                    <button class="qa-btn" id="qa-kill-all">💀 적 전부 제거</button>
+
+                    <button class="qa-btn" id="qa-add-xp">⭐ XP +100</button>
+                    <button class="qa-btn" id="qa-add-score">💥 점수 +1000</button>
+                    <button class="qa-btn" id="btn-add-sp"
+                        style="color:#00ffff; border-color:rgba(0,255,255,0.5);">⭐ SP +100</button>
+                    <button class="qa-btn" id="btn-qa-add-gold"
+                        style="color:#ffd700; border-color:rgba(255,215,0,0.5);">💰 골드 +1M</button>
+                    <button class="qa-btn" id="qa-add-mine-key"
+                        style="color:#ffd700; border-color:rgba(255,215,0,0.5);">🔑 광산 열쇠 +30s</button>
+                    <!-- Map Scale Buttons -->
+                    <div style="display: flex; gap: 5px; margin-top: 4px;">
+                        <button class="qa-btn" id="qa-scale-03" style="flex: 1; margin: 0; font-size: 10px;">🔍 0.3x</button>
+                        <button class="qa-btn" id="qa-scale-05" style="flex: 1; margin: 0; font-size: 10px;">🔍 0.5x</button>
+                        <button class="qa-btn" id="qa-scale-10" style="flex: 1; margin: 0; font-size: 10px;">🔍 1.0x (N)</button>
+                    </div>
+                    <div style="display: flex; gap: 5px; margin-top: 4px; margin-bottom: 2px;">
+                        <input type="number" id="qa-wave-input" value="10" min="1" max="100"
+                            style="flex: 1; background: #000; color: #ff6600; border: 1px solid rgba(255,100,0,0.5); border-radius: 4px; padding: 4px; font-family: 'Orbitron', sans-serif; font-size: 11px; outline: none; text-align: center;">
+                        <button class="qa-btn" id="qa-wave-jump" style="flex: 0 0 auto; padding: 4px 8px; margin: 0;">🚀
+                            웨이브 이동</button>
+                    </div>
+                    <button class="qa-btn" id="qa-reset-level"
+                        style="color:#ff3333; border-color:rgba(255,50,50,0.5);">⬛ 레벨/XP 초기화</button>
+                    <button class="qa-btn" id="qa-force-save"
+                        style="color:#00ff00; border-color:rgba(0,255,0,0.5);">💾 현재 진행상황 강제 저장</button>
+                    <button class="qa-btn" id="qa-hard-reset"
+                        style="color:#ff1111; border-color:#ff1111; font-weight:bold; margin-top:5px;">🔥 전체 데이터 초기화</button>
+                    <button class="qa-btn" id="qa-reset-factory"
+                        style="color:#00ff88; border-color:rgba(0,255,136,0.5); margin-top:5px;">🏭 연구소 초기화</button>
+                </div>
+
+                <!-- 몬스터 소환 탭 콘텐츠 (스크롤 가능) -->
+                <div id="qa-content-monster"
+                    style="display:none; flex-direction:column; gap:6px; max-height:350px; overflow-y:auto; padding-right:5px; margin-top:5px;">
+                    <div style="font-size:10px; color:#aaa; margin-top:2px;">Basic Enemies</div>
+                    <button class="qa-btn qa-monster-btn" data-type="red_t1">T1 (HP1)</button>
+                    <button class="qa-btn qa-monster-btn" data-type="red_t2">T2 (HP2)</button>
+                    <button class="qa-btn qa-monster-btn" data-type="red_t3">T3 (HP3)</button>
+                    <button class="qa-btn qa-monster-btn" data-type="red_t4">T4 엘리트 (HP6)</button>
+                    <button class="qa-btn qa-monster-btn" data-type="golden_goblin" style="color:#ffd700;">황금
+                        고블린</button>
+                    <button class="qa-btn qa-monster-btn" data-type="scavenger" style="color:#eecc44;">약탈자 (드롭 흡수)</button>
+
+                    <div
+                        style="font-size:10px; color:#aaa; margin-top:5px; border-top:1px dashed #555; padding-top:5px;">
+                        Anomalies</div>
+                    <button class="qa-btn qa-monster-btn" data-type="splitter" style="color:#ffb6c1;">스플리터 (분열)</button>
+                    <button class="qa-btn qa-monster-btn" data-type="blinker" style="color:#a89f91;">블링커 (순간이동)</button>
+                    <button class="qa-btn qa-monster-btn" data-type="tanker" style="color:#4169e1;">탱커 (전면방패)</button>
+                    <button class="qa-btn qa-monster-btn" data-type="summoner" style="color:#9370db;">서머너 (소환술)</button>
+                    <button class="qa-btn qa-monster-btn" data-type="zigzagger" style="color:#00fa9a;">지그재거
+                        (교란)</button>
+                    <button class="qa-btn qa-monster-btn" data-type="parasite" style="color:#32cd32;">패러사이트
+                        (기생)</button>
+                    <button class="qa-btn qa-monster-btn" data-type="phantom" style="color:#dcdcdc;">팬텀 (위상무적)</button>
+                    <button class="qa-btn qa-monster-btn" data-type="magnetizer" style="color:#4682b4;">마그네타이저
+                        (자력)</button>
+                    <button class="qa-btn qa-monster-btn" data-type="bomber1" style="color:#ff4500;">붐버1 (3마리
+                        자폭)</button>
+                    <button class="qa-btn qa-monster-btn" data-type="bomber10" style="color:#ff4500;">붐버10 (12마리
+                        자폭)</button>
+                    <button class="qa-btn qa-monster-btn" data-type="gravitron" style="color:#8a2be2;">블랙홀
+                        (중력술사)</button>
+                    <button class="qa-btn qa-monster-btn" data-type="chameleon" style="color:#ffffff;">카멜레온
+                        (반투명)</button>
+                    <button class="qa-btn qa-monster-btn" data-type="anchor" style="color:#696969;">차원 닻 (감속오라)</button>
+
+                    <div
+                        style="font-size:10px; color:#aaa; margin-top:5px; border-top:1px dashed #555; padding-top:5px;">
+                        Incubators</div>
+                    <button class="qa-btn qa-monster-btn" data-type="incubator_t1" style="color:#a0522d;">인큐베이터
+                        Lv1</button>
+                    <button class="qa-btn qa-monster-btn" data-type="incubator_t2" style="color:#a0522d;">인큐베이터
+                        Lv2</button>
+                    <button class="qa-btn qa-monster-btn" data-type="incubator_t3" style="color:#a0522d;">인큐베이터
+                        Lv3</button>
+
+                    <div
+                        style="font-size:10px; color:#aaa; margin-top:5px; border-top:1px dashed #555; padding-top:5px;">
+                        Meteorites</div>
+                    <button class="qa-btn qa-monster-btn" data-type="meteorite_nova" style="color:#ff00ff;">특수:
+                        노바운석</button>
+                    <button class="qa-btn qa-monster-btn" data-type="meteorite_blackhole" style="color:#8a2be2;">특수:
+                        특이점</button>
+                    <div
+                        style="font-size:10px; color:#aaa; margin-top:5px; border-top:1px dashed #555; padding-top:5px;">
+                        Special Boxes</div>
+                    <button class="qa-btn qa-monster-btn" data-type="explosive_box" style="color:#ff6600;">폭탄(!)</button>
+                    <button class="qa-btn qa-monster-btn" data-type="vault_box" style="color:#ffd700;">금고($)</button>
+                    <button class="qa-btn qa-monster-btn" data-type="emp_box" style="color:#00ffff;">EMP(⚡)</button>
+                    <button class="qa-btn qa-monster-btn" data-type="repair_box" style="color:#00ff00;">회복(+)</button>
+                    <button class="qa-btn qa-monster-btn" data-type="gravity_box" style="color:#9932cc;">중력(🌀)</button>
+                    <button class="qa-btn qa-monster-btn" data-type="freezing_box" style="color:#add8e6;">프리징(❄)</button>
+                    <button class="qa-btn qa-monster-btn" data-type="boost_box" style="color:#ff4500;">연사(🚀)</button>
+                    <button class="qa-btn qa-monster-btn" data-type="ether_box" style="color:#00fa9a;">경험치(💎)</button>
+                    <button class="qa-btn qa-monster-btn" data-type="satellite_box" style="color:#c0c0c0;">위성(🛰)</button>
+                    <button class="qa-btn qa-monster-btn" data-type="mimic_box" style="color:#daa520;">미믹(?)</button>
+                    <button class="qa-btn qa-monster-btn" data-type="alarm_box" style="color:#ffff00;">알람(🔔)</button>
+                    <button class="qa-btn qa-monster-btn" data-type="toxic_box" style="color:#32cd32;">독가스(☣)</button>
+                    <button class="qa-btn qa-monster-btn" data-type="meteorite_treasure" style="color:#ffd700;">특수: 황금마차</button>
+                    <button class="qa-btn qa-monster-btn" data-type="ticking_vault" style="color:#ffd700; border: 2px solid #ff4400; font-weight: bold;">시한폭탄 금고(⏳)</button>
+
+                    <div
+                        style="font-size:10px; color:#aaa; margin-top:5px; border-top:1px dashed #555; padding-top:5px;">
+                        Boss Encounters</div>
+                    <button class="qa-btn qa-monster-btn" data-type="boss_krawl"
+                        style="color:#ff4455; font-weight:bold;">보스: 크롤</button>
+                    <button class="qa-btn qa-monster-btn" data-type="boss_mother_hive"
+                        style="color:#9370db; font-weight:bold;">보스: 마더 하이브</button>
+                    <button class="qa-btn qa-monster-btn" data-type="boss_zenith"
+                        style="color:#4682b4; font-weight:bold;">보스: 제니스</button>
+                    <button class="qa-btn qa-monster-btn" data-type="boss_labyrinth"
+                        style="color:#ffd700; font-weight:bold;">보스: 라비린스</button>
+                <button class="qa-btn qa-monster-btn" data-type="little_splitter" style="color:#ffb6c1;">리틀 스플리터</button>
+<button class="qa-btn qa-monster-btn" data-type="box" style="color:#ff6600;">특수 박스</button>
+<button class="qa-btn qa-monster-btn" data-type="mineral_node" style="color:#00ff00;">미네랄 노드</button>
+                    <div style="font-size:10px; color:#aaa; margin-top:5px; border-top:1px dashed #555; padding-top:5px;">Elite / New Monsters</div>
+                    <button class="qa-btn qa-monster-btn" data-type="chrono_stalker" style="color:#c20059;">크로노 스토커</button>
+                    <button class="qa-btn qa-monster-btn" data-type="titan_guard" style="color:#556677;">티탄 가드</button>
+                    <button class="qa-btn qa-monster-btn" data-type="void_legion" style="color:#b388ff;">보이드 리전</button>
+                    <button class="qa-btn qa-monster-btn" data-type="mirror_glass" style="color:#99ddff;">미러 글래스</button>
+                    <button class="qa-btn qa-monster-btn" data-type="nebula_weaver" style="color:#aa77cc;">네뷸라 위버</button>
+                    <button class="qa-btn qa-monster-btn" data-type="pulse_reactor" style="color:#ffcc00;">펄스 리액터</button>
+                    <button class="qa-btn qa-monster-btn" data-type="gravity_anchor" style="color:#777;">그래비티 앵커</button>
+                    <button class="qa-btn qa-monster-btn" data-type="phase_shifter" style="color:#44ffff;">페이즈 쉬프터</button>
+                    <button class="qa-btn qa-monster-btn" data-type="overclocker" style="color:#dd3300;">오버클러커</button>
+                    <button class="qa-btn qa-monster-btn" data-type="obsidian_goliath" style="color:#888;">옵시디언 골렘</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Game Over Panel (Renamed to Terminal-Style Session Terminated) -->
+        <div id="game-over-panel" class="panel hidden terminal-window">
+            <h1 id="game-over-title" class="terminal-title text-red">SESSION TERMINATED</h1>
+            <p id="game-over-subtitle" class="terminal-subtitle text-white">status code 401: health reached zero</p>
+            
+            <div class="terminal-resources">
+                <p>acquired resources:</p>
+                <div class="resource-box">
+                    <span class="resource-icon red-sq">▲</span>
+                    <span id="final-xp-val" class="resource-val">0</span>
+                </div>
+            </div>
+
+            <div class="terminal-buttons">
+                <button id="btn-over-home" class="terminal-button blue-glow">go to Home</button>
+                <button id="btn-restart" class="terminal-button red-glow">new session</button>
+            </div>
+        </div>
+
+        <!-- Game Clear Panel -->
+        <div id="game-clear-panel" class="panel hidden terminal-window" style="border-color: #00ffaa; box-shadow: 0 0 40px rgba(0,255,170,0.5);">
+            <h1 class="terminal-title" style="color:#00ffaa; text-shadow: 0 0 20px #00ffaa, 0 0 40px #00ff88;">SYSTEM BREACHED</h1>
+            <p class="terminal-subtitle text-white" style="color:#00ffaa;">status code 200: all threats eliminated — wave 10 cleared</p>
+
+            <div class="terminal-resources" style="margin: 20px 0;">
+                <p style="color:#aaa; font-size:0.9rem;">mission complete — final rewards:</p>
+                <div style="display: flex; gap: 20px; justify-content: center; flex-wrap: wrap;">
+                    <div class="resource-box" style="border-color: #00ffaa;">
+                        <span class="resource-icon" style="background:#00ffaa; color:#000;">XP</span>
+                        <span id="clear-xp-val" class="resource-val">+0</span>
+                    </div>
+                    <div class="resource-box" style="border-color: #ffd700;">
+                        <span class="resource-icon" style="background:#ffd700; color:#000;">G</span>
+                        <span id="clear-gold-val" class="resource-val">+0</span>
+                    </div>
+                    <div class="resource-box" style="border-color: #e066ff;">
+                        <span class="resource-icon" style="background:#e066ff; color:#000;">✦</span>
+                        <span id="clear-shards-val" class="resource-val">+0</span>
+                    </div>
+                </div>
+            </div>
+
+            <div class="terminal-buttons">
+                <button id="btn-clear-to-home" class="terminal-button blue-glow">go to Home</button>
+                <button id="btn-clear-restart" class="terminal-button" style="border-color:#00ffaa; color:#00ffaa; box-shadow: 0 0 10px rgba(0,255,170,0.4);">play again</button>
+            </div>
+        </div>
+
+        <!-- Wave Clear Panel -->
+        <div id="wave-clear-panel" class="panel hidden terminal-window wave-clear-variant">
+            <h1 id="wave-clear-title" class="terminal-title text-cyan">WAVE STABILIZED</h1>
+            <p class="terminal-subtitle text-white">status code 200: all threats neutralized</p>
+
+            <div class="terminal-resources">
+                <p>acquired resources:</p>
+                <div style="display: flex; gap: 20px; justify-content: center;">
+                    <div class="resource-box">
+                        <span class="resource-icon cyan-sq">XP</span>
+                        <span id="wave-xp-val" class="resource-val">+0</span>
+                    </div>
+                    <div class="resource-box">
+                        <span class="resource-icon gold-sq">G</span>
+                        <span id="wave-gold-val" class="resource-val">+0</span>
+                    </div>
+                </div>
+            </div>
+
+            <div class="terminal-buttons">
+                <button id="btn-clear-home" class="terminal-button blue-glow">go to Home</button>
+                <button id="btn-next-wave" class="terminal-button cyan-glow">next wave</button>
+            </div>
+        </div>
+
+        <!-- Mine Result Panel -->
+        <div id="mine-result-panel" class="panel hidden"
+            style="background: rgba(15,5,15,0.95); border: 2px solid #ffaa00; box-shadow: 0 0 20px rgba(255,170,0,0.5);">
+            <h1 id="mine-result-title" class="neon-title" style="color:#ffaa00; text-shadow:0 0 10px #ffaa00;">
+                EXTRACTION COMPLETE</h1>
+            <h2 id="mine-result-desc" style="color:#ffcc00; font-size: 1.1rem; margin-top: -10px;">CORE DEPLETED</h2>
+            <div id="mine-rewards"
+                style="margin: 20px 0; font-family: 'Orbitron', sans-serif; font-size: 1.2rem; background: rgba(0,0,0,0.5); padding: 15px; border-radius: 4px; border: 1px dashed #ffaa00;">
+                <div style="margin: 10px 0;">GOLD EXTRACTED: <span id="mine-reward-gold"
+                        style="color:#ffd700;">+0</span></div>
+                <div style="margin: 10px 0;">SHARDS EXTRACTED: <span id="mine-reward-shards"
+                        style="color:#e066ff;">+0</span></div>
+            </div>
+            <div class="panel-buttons">
+                <button id="btn-mine-lobby" class="neon-button"
+                    style="border-color:#ffaa00; color:#ffaa00; font-size:0.9rem;">RETURN TO LOBBY</button>
+            </div>
+        </div>
+
+        <!-- Item Inventory Panel -->
+        <div id="item-panel" class="panel hidden" style="width: 80%; max-width: 800px;">
+            <h1 class="neon-title small text-cyan">INVENTORY</h1>
+            <div id="item-grid"
+                style="display: grid; grid-template-columns: repeat(auto-fill, minmax(80px, 1fr)); gap: 15px; width: 100%; max-height: 400px; overflow-y: auto; padding: 20px; background: rgba(0,0,0,0.5); border: 1px solid #3366aa; border-radius: 8px;">
+                <!-- Initial Weapon -->
+                <div class="item-slot" data-id="chargingBow"
+                    title="Charging Bow: Hold for 3 seconds to charge energy, release to fire a powerful shot."
+                    style="cursor: pointer;">
+                    <span style="font-size: 32px; pointer-events: none;">🏹</span>
+                    <div
+                        style="font-size: 10px; margin-top: 5px; font-weight: bold; color: #fff; pointer-events: none;">
+                        CHARGE BOW</div>
+                </div>
+                <!-- Quick Bow -->
+                <div class="item-slot" data-id="quickBow"
+                    title="Quick Bow: Release immediately to fire a slow shot, or charge to increase projectile speed."
+                    style="cursor: pointer;">
+                    <span style="font-size: 32px; pointer-events: none;">⚡</span>
+                    <div
+                        style="font-size: 10px; margin-top: 5px; font-weight: bold; color: #fff; pointer-events: none;">
+                        퀵 보우</div>
+                </div>
+                <!-- Auto Blaster -->
+                <div class="item-slot" data-id="autoBlaster"
+                    title="Auto Blaster: Automatically fires basic projectiles towards the cursor."
+                    style="cursor: pointer;">
+                    <span style="font-size: 32px; pointer-events: none;">🔫</span>
+                    <div
+                        style="font-size: 10px; margin-top: 5px; font-weight: bold; color: #fff; pointer-events: none;">
+                        오토 블래스터</div>
+                </div>
+                <!-- Test Fast Blaster -->
+                <div class="item-slot" data-id="testBlaster"
+                    title="Test Blaster: Super fast auto-fire for testing purposes." style="cursor: pointer;">
+                    <span style="font-size: 32px; pointer-events: none;">⚡</span>
+                    <div
+                        style="font-size: 10px; margin-top: 5px; font-weight: bold; color: #fff; pointer-events: none;">
+                        TEST BLASTER</div>
+                </div>
+                <!-- Dual Gauge Bow -->
+                <div class="item-slot" data-id="dualBow"
+                    title="트윈 스트라이커: 5장전. 누르는 시간에 따라 속도 증가. 스킬 해금 시 2단계 충전으로 궁극기 발사." style="cursor: pointer;">
+                    <span style="font-size: 32px; pointer-events: none;">🏹</span>
+                    <div
+                        style="font-size: 10px; margin-top: 5px; font-weight: bold; color: #fff; pointer-events: none;">
+                        트윈 스트라이커</div>
+                </div>
+                <!-- Dual Gauge Bow (Toggle) -->
+                <div class="item-slot" data-id="dualBowToggle"
+                    title="트윈 스트라이커 (토글): 한번 클릭하면 차징이 시작되고, 다시 한번 클릭하면 발사됩니다." style="cursor: pointer;">
+                    <span style="font-size: 32px; pointer-events: none;">🏹</span>
+                    <div
+                        style="font-size: 10px; margin-top: 5px; font-weight: bold; color: #fff; pointer-events: none;">
+                        트윈 스트라이커 (토글)</div>
+                </div>
+                <!-- Plasma Grenade Launcher -->
+                <div class="item-slot" data-id="plasmaGrenade"
+                    title="Plasma Grenade: AoE Explosion at target location. (Unlocks at Wave 25)" style="cursor: pointer;">
+                    <span style="font-size: 32px; pointer-events: none;">💣</span>
+                    <div
+                        style="font-size: 10px; margin-top: 5px; font-weight: bold; color: #fff; pointer-events: none;">
+                        PLASMA GRENADE</div>
+                </div>
+                <!-- Tesla Arc -->
+                <div class="item-slot" data-id="teslaArc"
+                    title="Tesla Arc: Chain lightning that bounces to multiple enemies. (Unlocks at Wave 35)" style="cursor: pointer;">
+                    <span style="font-size: 32px; pointer-events: none;">⚡</span>
+                    <div
+                        style="font-size: 10px; margin-top: 5px; font-weight: bold; color: #fff; pointer-events: none;">
+                        TESLA ARC</div>
+                </div>
+                <!-- Meteor Strike -->
+                <div class="item-slot" data-id="meteorStrike"
+                    title="Meteor Strike: Massive AoE damage with a delay. (Unlocks at Wave 45)" style="cursor: pointer;">
+                    <span style="font-size: 32px; pointer-events: none;">☄️</span>
+                    <div
+                        style="font-size: 10px; margin-top: 5px; font-weight: bold; color: #fff; pointer-events: none;">
+                        METEOR STRIKE</div>
+                </div>
+                <!-- Flick Revolver -->
+                <div class="item-slot" data-id="flickRevolver"
+                    title="Flick Revolver: Hover over tower to reload, click enemies to fire. (Unlocks after Meteor)" style="cursor: pointer;">
+                    <span style="font-size: 32px; pointer-events: none;">🎯</span>
+                    <div
+                        style="font-size: 10px; margin-top: 5px; font-weight: bold; color: #fff; pointer-events: none;">
+                        FLICK REVOLVER</div>
+                </div>
+                <!-- Homing Burst -->
+                <div class="item-slot" data-id="homingBurst"
+                    title="Homing Burst: Fires a burst of homing missiles towards the cursor." style="cursor: pointer;">
+                    <span style="font-size: 32px; pointer-events: none;">🚀</span>
+                    <div
+                        style="font-size: 10px; margin-top: 5px; font-weight: bold; color: #fff; pointer-events: none;">
+                        HOMING BURST</div>
+                </div>
+                <!-- Chain Saw Chakram -->
+                <div class="item-slot" data-id="chainSawChakram"
+                    title="Chain Saw Chakram: Bouncing, piercing blade that deals continuous damage." style="cursor: pointer;">
+                    <span style="font-size: 32px; pointer-events: none;">🪚</span>
+                    <div
+                        style="font-size: 10px; margin-top: 5px; font-weight: bold; color: #fff; pointer-events: none;">
+                        CHAKRAM</div>
+                </div>
+                <!-- Dual Trigger -->
+                <div class="item-slot" data-id="dualTrigger"
+                    title="Dual Trigger: High-tech dual chamber blaster with extreme damage." style="cursor: pointer;">
+                    <span style="font-size: 32px; pointer-events: none;">🔫</span>
+                    <div
+                        style="font-size: 10px; margin-top: 5px; font-weight: bold; color: #fff; pointer-events: none;">
+                        DUAL TRIGGER</div>
+                </div>
+                <!-- Dual Trigger Toggle -->
+                <div class="item-slot" data-id="dualTriggerToggle"
+                    title="Dual Trigger (Toggle): Toggle version of the Dual Trigger for precision control." style="cursor: pointer;">
+                    <span style="font-size: 32px; pointer-events: none;">🔫</span>
+                    <div
+                        style="font-size: 10px; margin-top: 5px; font-weight: bold; color: #fff; pointer-events: none;">
+                        DUAL TRIGGER (T)</div>
+                </div>
+            </div>
+
+            <!-- Materials Inventory Section -->
+            <div style="margin-top: 20px;">
+                <h2 class="neon-title small" style="color:#ffaa00; font-size: 1.1rem; margin-bottom: 10px;">COLLECTED PARTS & RESOURCES</h2>
+                <div id="material-grid"
+                    style="display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; width: 100%; max-height: 180px; overflow-y: auto; padding: 15px; background: rgba(0,0,0,0.5); border: 1px solid #885500; border-radius: 8px;">
+                    <!-- Materials injected via JS -->
+                </div>
+            </div>
+
+            <!-- Weapon Upgrade Section -->
+            <div id="weapon-upgrade-section"
+                style="margin-top: 20px; background: rgba(10,10,20,0.8); border: 1px solid #ffd700; border-radius: 8px; padding: 15px; display: flex; justify-content: space-between; align-items: center;">
+                <div>
+                    <div id="upgrade-weapon-name"
+                        style="font-family: 'Orbitron', sans-serif; font-size: 1.2rem; font-weight: bold; color: #00ffff; margin-bottom: 5px;">
+                        CHARGING BOW</div>
+                    <div id="upgrade-weapon-stats" style="font-size: 0.9rem; color: #aaa;">Grade: <span
+                            id="upgrade-grade">Normal</span> (DMG x1.0) ➜ <span id="upgrade-next-grade"
+                            style="color: #00ff00;">Magic</span> (x1.2)</div>
+                </div>
+                <div style="display: flex; gap: 10px; align-items: center;">
+                    <button id="btn-upgrade-weapon" class="neon-button"
+                        style="margin: 0; padding: 10px 20px; font-size: 1rem; border-color: #ffd700; color: #ffd700; box-shadow: 0 0 5px #ffd700;">UPGRADE
+                        (1000 G)</button>
+                    <button id="btn-weapon-skill-tree" class="neon-button"
+                        style="margin: 0; padding: 10px 20px; font-size: 1rem; border-color: #00ffff; color: #00ffff; box-shadow: 0 0 5px #00ffff;">스킬 트리 열기</button>
+                </div>
+            </div>
+
+            <div class="panel-buttons">
+                <button id="btn-inv-back" class="neon-button secondary">BACK TO SKILL TREE</button>
+            </div>
+        </div>
+
+        <!-- Shop Panel -->
+        <div id="shop-panel" class="panel hidden"
+            style="width: 85%; max-width: 900px; max-height: 85%; display: flex; flex-direction: column;">
+            <div
+                style="display: flex; justify-content: space-between; align-items: center; width: 100%; border-bottom: 2px solid #ffd700; padding-bottom: 10px; margin-bottom: 15px;">
+                <h1 class="neon-title small text-cyan"
+                    style="margin: 0; text-shadow: 0 0 10px #ffd700; color: #ffd700;">NODE STORE</h1>
+                <div
+                    style="display: flex; gap: 20px; font-family: 'Orbitron', sans-serif; font-size: 1.2rem; font-weight: bold;">
+                    <div style="color: #ffd700; text-shadow: 0 0 5px #ffd700;">GOLD: <span
+                            id="shop-gold-display">0</span></div>
+                    <div style="color: #e066ff; text-shadow: 0 0 5px #e066ff;">&#10022; <span
+                            id="shop-shards-display">0</span></div>
+                    <div style="color: #00ffaa; text-shadow: 0 0 5px #00ffaa;">💎 <span
+                            id="shop-cores-display">0</span></div>
+                </div>
+            </div>
+
+            <div id="shop-items-container"
+                style="flex: 1; overflow-y: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 15px; padding: 10px; align-content: start;">
+                <!-- Shop items injected via JS -->
+            </div>
+
+            <div class="panel-buttons" style="margin-top: 20px;">
+                <button id="btn-shop-back" class="neon-button secondary">BACK TO LOBBY</button>
+            </div>
+        </div>
+
+        <!-- Turret Facility Panel -->
+        <div id="facility-panel" class="panel hidden" style="width: 90%; max-width: 1000px; height: 90%; display: flex; flex-direction: column; padding: 30px;">
+            <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid #00ff88; padding-bottom: 15px; margin-bottom: 20px;">
+                <h1 class="neon-title small" style="margin: 0; color: #00ff88; text-shadow: 0 0 10px #00ff88;">TURRET FACILITY</h1>
+                <div style="font-family: 'Orbitron', sans-serif; font-size: 1.2rem; color: #ffd700;">TOTAL INCOME: <span id="facility-total-income">0</span> G/sec</div>
+            </div>
+
+            <div id="facility-grid" class="sector-grid">
+                <!-- 3x3 Sectors injected via JS -->
+            </div>
+
+            <div class="panel-buttons" style="margin-top: auto;">
+                <button id="btn-facility-back" class="neon-button secondary">BACK TO LOBBY</button>
+            </div>
+        </div>
+
+
+
+        <!-- Sector Detail Modal -->
+        <div id="sector-modal" class="panel hidden" style="width: 400px; padding: 30px; border-color: #00ff88; box-shadow: 0 0 30px rgba(0, 255, 136, 0.3);">
+            <h2 id="sector-modal-title" style="color: #00ff88; margin-top: 0; font-family: 'Orbitron', sans-serif;">SECTOR 01</h2>
+            <div id="sector-modal-status" style="margin-bottom: 20px; font-size: 1.1rem;">Status: <span style="color: #ff4455;">DESTROYED</span></div>
+            
+            <div style="background: rgba(0,0,0,0.5); padding: 15px; border-radius: 8px; margin-bottom: 20px; font-size: 0.9rem; line-height: 1.6;">
+                <div style="display: flex; justify-content: space-between;"><span>Turret Level:</span> <span id="sector-turret-lv">1</span></div>
+                <div style="display: flex; justify-content: space-between;"><span>Health:</span> <span id="sector-health">0 / 100</span></div>
+                <div style="display: flex; justify-content: space-between;"><span>Income:</span> <span id="sector-income">10 G/sec</span></div>
+            </div>
+
+            <div style="display: flex; flex-direction: column; gap: 10px;">
+                <button id="btn-sector-repair" class="neon-button" style="margin: 0; width: 100%; border-color: #00ff88; color: #00ff88;">REPAIR (500 G)</button>
+                <button id="btn-sector-upgrade" class="neon-button" style="margin: 0; width: 100%; border-color: #ffd700; color: #ffd700;">UPGRADE (1000 G)</button>
+                <button id="btn-sector-close" class="neon-button secondary" style="margin: 0; width: 100%;">CLOSE</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- QA Realtime Stats (Bottom Left) -->
+    <div id="qa-stats-hud" style="position:fixed;bottom:15px;left:15px;z-index:9000;pointer-events:none;background:rgba(0,0,0,0.6);border:1px solid rgba(0,255,255,0.3);border-radius:6px;padding:8px 12px;display:flex;flex-direction:column;gap:4px;font-family:'Orbitron',sans-serif;text-shadow:0 0 5px rgba(0,0,0,0.8);">
+        <div style="font-size:10px; color:#aaa; letter-spacing:1px; border-bottom:1px solid rgba(255,255,255,0.1); padding-bottom:2px; margin-bottom:2px;">QA TRACKER</div>
+        <div style="font-size:11px; color:#00ff88; display:flex; justify-content:space-between; width:120px;">
+            <span>⏱️ TIME</span><span id="qa-hud-time">00:00</span>
+        </div>
+        <div style="font-size:11px; color:#00ffff; display:flex; justify-content:space-between; width:120px;">
+            <span>💥 DMG</span><span id="qa-hud-dmg">0</span>
+        </div>
+        <div style="font-size:11px; color:#ffd700; display:flex; justify-content:space-between; width:120px;">
+            <span>💰 GOLD</span><span id="qa-hud-gold">0</span>
+        </div>
+    </div>
+
+    <script src="01_script.js?v=17"></script>
+    <!-- Jewel Opening Animation Overlay -->
+    <div id="jewel-opening-overlay" class="hidden">
+        <div id="opening-box-container">
+            <div id="opening-box">🎁</div>
+            <div id="opening-light"></div>
+        </div>
+        <div id="opening-result-container" class="hidden">
+            <div id="result-jewel-icon">💎</div>
+            <div id="result-jewel-name">NORMAL RUBY</div>
+            <div id="result-jewel-desc">Damage +10%</div>
+            <div style="margin-top:20px; color:#aaa; font-size:0.8rem;">Click to close</div>
+        </div>
+    </div>
+</body>
+
+</html>
