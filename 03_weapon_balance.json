@@ -270,6 +270,19 @@
         "availableDimensions": ["standard"],
         "equippedKey": "nodebuster_equipped_dimension"
       }
+    },
+    "arcNode": {
+      "weaponType": "observatory",
+      "name": "아크 노드",
+      "icon": "⚡",
+      "desc": "가장 가까운 적에게 전격을 발사하고, 주변 적에게 2회 연쇄합니다. 타격된 모든 적에게 감전을 부여합니다.",
+      "currency": "shards",
+      "basePrice": 15,
+      "multiplier": 1,
+      "maxLevel": 1,
+      "unlockId": "arcNode",
+      "requiredLevel": 0,
+      "isObservatoryCompatible": true
     }
   },
   "unlockConditions": {
@@ -302,6 +315,11 @@
       "type": "wave",
       "value": 55,
       "name": "체인 소우 처크람"
+    },
+    "arcNode": {
+      "type": "obs_tower_level",
+      "value": 3,
+      "name": "아크 노드"
     }
   },
   "skills": {
