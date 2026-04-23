@@ -11547,6 +11547,18 @@ function render() {
                     }
                 }
             }
+
+            // Arc Node slow tint
+            if (e.slowTimer > 0) {
+                ctx.save();
+                ctx.globalAlpha = 0.35;
+                ctx.fillStyle = '#7fbfff';
+                ctx.beginPath();
+                ctx.arc(e.x, e.y, (e.radius || 20) + 3, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.restore();
+            }
+
             ctx.restore();
         });
 
