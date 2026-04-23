@@ -7605,6 +7605,97 @@ function renderObsTowerTab(tab) {
             }
             obsTowerTabContent.appendChild(card);
         });
+    } else if (tab === 'enhance') {
+        renderObsEnhanceTab(obsTowerTabContent);
+    }
+}
+
+function renderObsEnhanceTab(container) {
+    container.innerHTML = '';
+    const weaponId = obsEquippedWeapon;
+    const weapon = WEAPONS[weaponId];
+    if (!weapon || !weapon.isObservatoryCompatible) {
+        container.innerHTML = '<div style="color:#aaa;padding:20px;text-align:center;">관측소 호환 무기를 장착하세요.</div>';
+        return;
+    }
+    const subTabBar = document.createElement('div');
+    subTabBar.style.cssText = 'display:flex;gap:6px;margin-bottom:14px;';
+    const subTabs = ['level', 'grade', 'socket'];
+    const subTabLabels = { level: 'Lv강화', grade: '등급진화', socket: '소켓' };
+    let currentSubTab = 'level';
+    const subContent = document.createElement('div');
+    function renderSubContent() {
+        subContent.innerHTML = '';
+        if (currentSubTab === 'level')  renderLevelTab(subContent, weaponId);
+        if (currentSubTab === 'grade')  renderGradeTab(subContent, weaponId);
+        if (currentSubTab === 'socket') renderSocketTab(subContent, weaponId);
+    }
+    subTabs.forEach(t => {
+        const btn = document.createElement('button');
+        btn.textContent = subTabLabels[t];
+        btn.style.cssText = `flex:1;padding:6px;background:${t==='level'?'#1a3a5a':'rgba(255,255,255,0.05)'};color:#00ffff;border:1px solid rgba(0,255,255,0.3);border-radius:4px;cursor:pointer;font-size:0.75rem;`;
+        btn.addEventListener('click', () => {
+            currentSubTab = t;
+            subTabBar.querySelectorAll('button').forEach((b, i) => {
+                b.style.background = subTabs[i] === t ? '#1a3a5a' : 'rgba(255,255,255,0.05)';
+            });
+            renderSubContent();
+        });
+        subTabBar.appendChild(btn);
+    });
+    container.appendChild(subTabBar);
+    container.appendChild(subContent);
+    renderSubContent();
+}
+
+function renderLevelTab(container, weaponId) {
+    const lv = getObsWeaponLevel(weaponId);
+    const cost = getObsWeaponLevelUpCost(weaponId);
+    const isMax = lv >= 20;
+    const canAfford = cost !== null && playerGold >= cost;
+    const atkBonus = Math.round((getObsWeaponLevelAtkMult(weaponId) - 1) * 100);
+    const fireBonus = Math.round((1 - getObsWeaponLevelFireMult(weaponId)) * 100);
+    const critBonus = Math.round(getObsWeaponLevelCritBonus(weaponId) * 100);
+    const rangeBonus = getObsWeaponLevelRangeBonus(weaponId);
+    const milestones = [5, 10, 15, 20];
+    const milestoneDesc = { 5: '전용 패시브 해금', 10: '등급 진화 해금', 15: '소켓 슬롯 +1', 20: '전 스탯 +15%' };
+    container.innerHTML = `
+        <div style="background:rgba(0,255,255,0.05);border:1px solid rgba(0,255,255,0.2);border-radius:8px;padding:14px;margin-bottom:12px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;">
+                <span style="color:#00ffff;font-weight:bold;">레벨 강화</span>
+                <span style="color:#ffd700;font-size:1.1rem;font-weight:bold;">Lv. ${lv} / 20</span>
+            </div>
+            <div style="margin-top:10px;display:grid;grid-template-columns:1fr 1fr;gap:8px;font-size:0.72rem;color:#aaa;">
+                <div>공격력: <span style="color:#8ffcff;">+${atkBonus}%</span></div>
+                <div>발사간격: <span style="color:#8ffcff;">${fireBonus > 0 ? '-'+fireBonus+'%' : '없음'}</span></div>
+                <div>치명타: <span style="color:#8ffcff;">${critBonus > 0 ? '+'+critBonus+'%' : '없음'}</span></div>
+                <div>사거리: <span style="color:#8ffcff;">${rangeBonus > 0 ? '+'+rangeBonus : '없음'}</span></div>
+            </div>
+        </div>
+        <div style="text-align:center;margin-bottom:12px;">
+            ${isMax
+                ? '<div style="color:#ffd700;font-size:0.9rem;padding:12px;">✦ 최대 레벨 달성</div>'
+                : `<div style="color:#aaa;font-size:0.75rem;margin-bottom:8px;">다음 강화: <span style="color:#ffd700;">💰 ${cost?.toLocaleString()} G</span></div>
+                   <button id="btn-obs-level-up" style="padding:10px 28px;background:${canAfford?'#1a4a2a':'rgba(255,255,255,0.05)'};color:${canAfford?'#00ff88':'#666'};border:1px solid ${canAfford?'rgba(0,255,136,0.5)':'rgba(255,255,255,0.1)'};border-radius:6px;cursor:${canAfford?'pointer':'default'};font-size:0.9rem;">강화하기</button>`
+            }
+        </div>
+        ${milestones.map(m => `
+            <div style="display:flex;justify-content:space-between;align-items:center;padding:6px 10px;margin-top:4px;background:rgba(255,255,255,0.03);border-radius:4px;border-left:3px solid ${lv>=m?'#ffd700':'#333'};">
+                <span style="font-size:0.7rem;color:${lv>=m?'#ffd700':'#666'};">Lv.${m}</span>
+                <span style="font-size:0.68rem;color:${lv>=m?'#aaa':'#444'};">${milestoneDesc[m]}</span>
+            </div>
+        `).join('')}
+    `;
+    const btnUp = container.querySelector('#btn-obs-level-up');
+    if (btnUp && canAfford) {
+        btnUp.addEventListener('click', () => {
+            playerGold -= cost;
+            refreshCurrencyDisplays();
+            obsWeaponLevels[weaponId] = lv + 1;
+            saveObsEnhancement();
+            addObservatoryLog(`${WEAPONS[weaponId].name} Lv.${lv+1} 강화`);
+            renderLevelTab(container, weaponId);
+        });
     }
 }
 
