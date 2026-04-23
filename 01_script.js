@@ -3771,50 +3771,102 @@ const WEAPONS = {
         obsChainRadius: 200,
         obsChainCount: 2,
         _arcFlashes: [],        // [{x1,y1,x2,y2,life}] for rendering
+        _burstQueue: null,      // {target, hitsLeft, nextHitTimer} or null
         onUpdate: function (dt, angleToMouse) {
             if (tower.fireTimer > 0) tower.fireTimer -= dt * 1000;
-            if (!isAttackMode || tower.fireTimer > 0) return;
 
+            const branch = getObsWeaponBranch('arcNode');
+            const grade  = getObsWeaponGrade('arcNode');
+            const sockEff = getObsWeaponSocketEffect('arcNode');
+
+            // --- Focus Arc: drain burst queue first ---
+            if (branch === 'focusArc' && this._burstQueue) {
+                const bq = this._burstQueue;
+                bq.nextHitTimer -= dt * 1000;
+                if (bq.nextHitTimer <= 0 && !bq.target.dead) {
+                    const isLastHit = bq.hitsLeft === 1;
+                    const dmgBase = this.obsBaseDamage * getObsAtkMult() * getObsWeaponLevelAtkMult('arcNode') * sockEff.atkMult;
+                    const crit = checkObsCrit();
+                    const slowedBonus = 1 + (bq.target.slowTimer > 0 ? sockEff.slowedDmgBonus : 0);
+                    const dmg = dmgBase * crit.mult * slowedBonus * (isLastHit ? 2 : 1);
+                    applyDamageToEnemy(bq.target, dmg, { lifeSteal: sockEff.lifeSteal });
+                    applyArcNodeSlow(bq.target);
+                    this._arcFlashes.push({ x1: tower.x, y1: tower.y, x2: bq.target.x, y2: bq.target.y, life: 0.18 });
+                    bq.hitsLeft--;
+                    if (bq.hitsLeft <= 0) {
+                        // Grade A overload hit after 300ms
+                        if (grade === 'A') {
+                            const capTarget = bq.target;
+                            const capDmgBase = dmgBase;
+                            setTimeout(() => {
+                                if (!capTarget.dead) {
+                                    applyDamageToEnemy(capTarget, capDmgBase * 3, { lifeSteal: sockEff.lifeSteal });
+                                    this._arcFlashes.push({ x1: tower.x, y1: tower.y, x2: capTarget.x, y2: capTarget.y, life: 0.35 });
+                                }
+                            }, 300);
+                        }
+                        this._burstQueue = null;
+                        tower.maxFireTimer = getObservatoryWeaponFireInterval('arcNode');
+                        tower.fireTimer = tower.maxFireTimer;
+                    } else {
+                        bq.nextHitTimer = 150; // 0.15s between hits
+                    }
+                }
+                return;  // skip normal fire while burst active
+            }
+
+            if (!isAttackMode || tower.fireTimer > 0) return;
             const primary = observatoryTarget;
             if (!primary || primary.dead) return;
 
-            const sockEff = getObsWeaponSocketEffect('arcNode');
-            const effectiveRange = this.obsRange
-                + getObsWeaponLevelRangeBonus('arcNode')
-                + sockEff.rangeBonus;
+            const effectiveRange = this.obsRange + getObsWeaponLevelRangeBonus('arcNode') + sockEff.rangeBonus;
             const dist = Math.hypot(primary.x - tower.x, primary.y - tower.y);
             if (dist > effectiveRange) return;
 
-            const dmgBase = this.obsBaseDamage
-                * getObsAtkMult()
-                * getObsWeaponLevelAtkMult('arcNode')
-                * sockEff.atkMult;
+            const dmgBase = this.obsBaseDamage * getObsAtkMult() * getObsWeaponLevelAtkMult('arcNode') * sockEff.atkMult;
             const crit = checkObsCrit();
-            const dmg1 = dmgBase * crit.mult;
-
+            const critPropagates = (grade === 'C' || grade === 'B' || grade === 'A') && crit.isCrit;
             const slowedBonus = 1 + (primary.slowTimer > 0 ? sockEff.slowedDmgBonus : 0);
-            const dmg1Final = dmg1 * slowedBonus;
-            applyDamageToEnemy(primary, dmg1Final, { lifeSteal: sockEff.lifeSteal });
-            applyArcNodeSlow(primary);
+            const dmg1 = dmgBase * crit.mult * slowedBonus;
 
+            if (branch === 'focusArc') {
+                // Start 3-hit burst instead of chain
+                applyDamageToEnemy(primary, dmg1, { lifeSteal: sockEff.lifeSteal });
+                applyArcNodeSlow(primary);
+                this._arcFlashes.push({ x1: tower.x, y1: tower.y, x2: primary.x, y2: primary.y, life: 0.18 });
+                this._burstQueue = { target: primary, hitsLeft: 2, nextHitTimer: 150 };
+                // Don't reset fireTimer yet; it resets when burst completes
+                tower.pulse = 1.18;
+                return;
+            }
+
+            // --- Storm Arc / Default chain ---
+            applyDamageToEnemy(primary, dmg1, { lifeSteal: sockEff.lifeSteal });
+            applyArcNodeSlow(primary);
             this._arcFlashes.push({ x1: tower.x, y1: tower.y, x2: primary.x, y2: primary.y, life: 0.18 });
 
-            const grade = getObsWeaponGrade('arcNode');
-            const critPropagates = (grade === 'C' || grade === 'B' || grade === 'A') && crit.isCrit;
+            const chainCountEff = (branch === 'stormArc') ? 4 : this.obsChainCount;
+            const chainDecayRate = (branch === 'stormArc') ? 0.85 : 0.7;
+            const chainRadiusEff = this.obsChainRadius * (branch === 'stormArc' ? 1.3 : 1) + sockEff.chainRadius * (obsEquippedWeapon === 'arcNode' ? 2 : 1);
 
-            const chainRadiusEff = this.obsChainRadius + sockEff.chainRadius * 2;
-            const chainTargets = findChainTargets(primary, chainRadiusEff, this.obsChainCount, [primary]);
+            const chainTargets = findChainTargets(primary, chainRadiusEff, chainCountEff, [primary]);
             let prev = primary;
-            let decay = 0.7;
+            let decay = chainDecayRate;
             chainTargets.forEach(ct => {
                 const chainCrit = critPropagates ? crit : { isCrit: false, mult: 1.0 };
-                const ctSlowedBonus = 1 + (ct.slowTimer > 0 ? sockEff.slowedDmgBonus : 0);
-                const chainDmg = dmg1 * decay * chainCrit.mult * ctSlowedBonus;
+                const chainSlowed = 1 + (ct.slowTimer > 0 ? sockEff.slowedDmgBonus : 0);
+                const chainDmg = dmg1 * decay * chainCrit.mult * chainSlowed;
                 applyDamageToEnemy(ct, chainDmg, { lifeSteal: sockEff.lifeSteal });
                 applyArcNodeSlow(ct);
+
+                // Grade A Storm Arc: tag for death discharge
+                if (grade === 'A' && branch === 'stormArc') {
+                    ct._onDeathProc = 'arcDischarge';
+                }
+
                 this._arcFlashes.push({ x1: prev.x, y1: prev.y, x2: ct.x, y2: ct.y, life: 0.18 });
                 prev = ct;
-                decay *= 0.7;
+                decay *= chainDecayRate;
             });
 
             tower.maxFireTimer = getObservatoryWeaponFireInterval('arcNode');
@@ -8704,6 +8756,16 @@ function applyDamageToEnemy(enemy, dmg, opts) {
     enemy.hp -= dmg;
     if (enemy.hp <= 0 && wasAlive) {
         enemy.dead = true;
+        // Grade A Storm Arc death discharge
+        if (enemy._onDeathProc === 'arcDischarge') {
+            enemies.forEach(nearby => {
+                if (!nearby.dead && nearby !== enemy && Math.hypot(nearby.x - enemy.x, nearby.y - enemy.y) < 120) {
+                    nearby.hp -= 1;
+                    applyArcNodeSlow(nearby);
+                    if (nearby.hp <= 0) nearby.dead = true;
+                }
+            });
+        }
         if (opts && opts.lifeSteal) {
             tower.hp = Math.min(tower.maxHp, tower.hp + opts.lifeSteal);
         }
