@@ -7699,6 +7699,96 @@ function renderLevelTab(container, weaponId) {
     }
 }
 
+function renderGradeTab(container, weaponId) {
+    const lv = getObsWeaponLevel(weaponId);
+    const grade = getObsWeaponGrade(weaponId);
+    const branch = getObsWeaponBranch(weaponId);
+    const gradeIdx = OBS_GRADE_ORDER.indexOf(grade);
+    const nextGrade = OBS_GRADE_ORDER[gradeIdx + 1] || null;
+    const unlocked = lv >= 10;
+    const cost = nextGrade ? OBS_GRADE_EVOLUTION_COST[nextGrade] : null;
+    const canAfford = cost !== null && playerEternityShards >= cost;
+    const gradeColors = { D: '#aaa', C: '#00ffcc', B: '#bf7fff', A: '#ffd700' };
+    const gradeDescs = {
+        C: '감전 지속 1.0초 / 치명타 시 연쇄에도 치명타 전파',
+        B: '⚠️ 영구 분기 선택 — 변경 불가',
+        A: branch === 'stormArc' ? '감전 적 사망 시 소형 방전 / 감전 1.5초' : '3타 후 과부하 타격 (3배 피해)'
+    };
+    container.innerHTML = `
+        <div style="text-align:center;padding:10px;">
+            <div style="font-size:2rem;color:${gradeColors[grade]};font-weight:bold;">[${grade}]</div>
+            ${branch ? `<div style="font-size:0.72rem;color:#bf7fff;margin-top:4px;">분기: ${OBS_GRADE_B_BRANCHES[weaponId]?.find(b=>b.id===branch)?.name||branch}</div>` : ''}
+        </div>
+        ${!unlocked ? '<div style="color:#888;text-align:center;font-size:0.75rem;padding:12px;">등급 진화는 Lv.10 이상 필요합니다.</div>' : ''}
+        ${unlocked && !nextGrade ? '<div style="color:#ffd700;text-align:center;padding:12px;">✦ 최고 등급 달성</div>' : ''}
+        ${unlocked && nextGrade ? `
+            <div style="background:rgba(255,255,255,0.04);border:1px solid rgba(191,127,255,0.3);border-radius:8px;padding:12px;margin-top:10px;">
+                <div style="color:#bf7fff;font-size:0.8rem;font-weight:bold;margin-bottom:6px;">다음: [${nextGrade}]</div>
+                <div style="font-size:0.7rem;color:#aaa;margin-bottom:10px;">${gradeDescs[nextGrade]||''}</div>
+                <div style="text-align:center;">
+                    <div style="color:#aaa;font-size:0.72rem;margin-bottom:8px;">✦ ${cost} 파편</div>
+                    <button id="btn-obs-grade-up" style="padding:9px 24px;background:${canAfford?'#2a1a4a':'rgba(255,255,255,0.05)'};color:${canAfford?'#bf7fff':'#666'};border:1px solid ${canAfford?'rgba(191,127,255,0.5)':'rgba(255,255,255,0.1)'};border-radius:6px;cursor:${canAfford?'pointer':'default'};font-size:0.85rem;">
+                        ${nextGrade==='B'&&!branch?'분기 선택 후 진화':'등급 진화'}
+                    </button>
+                </div>
+            </div>
+        ` : ''}
+    `;
+    const btnGrade = container.querySelector('#btn-obs-grade-up');
+    if (btnGrade && unlocked && canAfford && nextGrade) {
+        btnGrade.addEventListener('click', () => {
+            if (nextGrade === 'B' && !branch) {
+                showBranchModal(weaponId, () => renderGradeTab(container, weaponId));
+                return;
+            }
+            playerEternityShards -= cost;
+            refreshCurrencyDisplays();
+            obsWeaponGrades[weaponId] = nextGrade;
+            saveObsEnhancement();
+            addObservatoryLog(`${WEAPONS[weaponId].name} [${nextGrade}] 진화`);
+            renderGradeTab(container, weaponId);
+        });
+    }
+}
+
+function showBranchModal(weaponId, onClose) {
+    const branches = OBS_GRADE_B_BRANCHES[weaponId];
+    if (!branches) return;
+    const overlay = document.createElement('div');
+    overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.8);z-index:9999;display:flex;align-items:center;justify-content:center;';
+    overlay.innerHTML = `
+        <div style="background:#0a1a2a;border:2px solid rgba(191,127,255,0.6);border-radius:12px;padding:24px;max-width:420px;width:90%;font-family:monospace;">
+            <div style="color:#bf7fff;font-size:1rem;font-weight:bold;margin-bottom:6px;">⚠️ 영구 분기 선택</div>
+            <div style="color:#888;font-size:0.72rem;margin-bottom:16px;">선택 후 변경할 수 없습니다.</div>
+            ${branches.map(b=>`
+                <div class="branch-option" data-id="${b.id}" style="background:rgba(255,255,255,0.04);border:1px solid rgba(191,127,255,0.25);border-radius:8px;padding:12px;margin-bottom:10px;cursor:pointer;">
+                    <div style="color:#bf7fff;font-weight:bold;font-size:0.85rem;margin-bottom:5px;">${b.name}</div>
+                    <div style="color:#aaa;font-size:0.7rem;">${b.desc}</div>
+                </div>
+            `).join('')}
+            <button id="btn-branch-cancel" style="margin-top:10px;width:100%;padding:8px;background:rgba(255,255,255,0.05);color:#888;border:1px solid rgba(255,255,255,0.15);border-radius:6px;cursor:pointer;font-size:0.8rem;">취소</button>
+        </div>
+    `;
+    document.body.appendChild(overlay);
+    overlay.querySelectorAll('.branch-option').forEach(el => {
+        el.addEventListener('click', () => {
+            const branchId = el.dataset.id;
+            const c = OBS_GRADE_EVOLUTION_COST['B'];
+            playerEternityShards -= c;
+            refreshCurrencyDisplays();
+            obsWeaponGrades[weaponId] = 'B';
+            obsWeaponGrades[weaponId + '_branch'] = branchId;
+            saveObsEnhancement();
+            addObservatoryLog(`분기: ${branches.find(b=>b.id===branchId)?.name}`);
+            document.body.removeChild(overlay);
+            onClose();
+        });
+    });
+    overlay.querySelector('#btn-branch-cancel').addEventListener('click', () => {
+        document.body.removeChild(overlay);
+    });
+}
+
 function renderObsUpgrades() {
     if (!obsUpgradeList) return;
     obsUpgradeList.innerHTML = '';
