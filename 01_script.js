@@ -7192,6 +7192,110 @@ let obsTowerSkills = JSON.parse(localStorage.getItem('nodebuster_obs_tower_skill
     T_HP: 0, T_ATK: 0, T_SPEED: 0, T_CRIT: 0, T_REGEN: 0, T_FIRE: 0
 };
 
+// --- Observatory Weapon Enhancement State ---
+let obsWeaponLevels = JSON.parse(localStorage.getItem('nodebuster_obs_weapon_levels') || '{}');
+let obsWeaponGrades = JSON.parse(localStorage.getItem('nodebuster_obs_weapon_grades') || '{}');
+let obsWeaponSockets = JSON.parse(localStorage.getItem('nodebuster_obs_weapon_sockets') || '{}');
+
+const OBS_GRADE_ORDER = ['D', 'C', 'B', 'A'];
+const OBS_GRADE_EVOLUTION_COST = { C: 10, B: 25, A: 50 };
+const OBS_GRADE_B_BRANCHES = {
+    arcNode: [
+        { id: 'stormArc', name: '스톰 아크', desc: '연쇄 횟수 4회, 연쇄 반경 +30%, 피해 감쇠 -15%로 완화. 물량 특화.' },
+        { id: 'focusArc', name: '포커스 아크', desc: '연쇄 제거. 단일 대상에 3타 즉발 연속 타격. 마지막 타격 2배 피해. 단일 특화.' }
+    ]
+};
+const OBS_SOCKET_NODES = [
+    { id: 'elasticEnergy',   name: '탄성 에너지',   desc: '발사 간격 -10%',                               cost: 5,  effect: { fireIntervalMult: 0.9 } },
+    { id: 'precisionAim',    name: '정밀 조준',     desc: '사거리 +60',                                   cost: 5,  effect: { rangeBonus: 60 } },
+    { id: 'chargeCircuit',   name: '충전 회로',     desc: '치명타 확률 +5%',                               cost: 8,  effect: { critBonus: 0.05 } },
+    { id: 'overvoltage',     name: '과전압',        desc: '공격력 +12%',                                  cost: 8,  effect: { atkMult: 1.12 } },
+    { id: 'chainAmplifier',  name: '연쇄 증폭기',   desc: '연쇄 반경 +40 (아크 노드 전용 효율 2배)',          cost: 10, effect: { chainRadius: 40 } },
+    { id: 'energyAbsorb',    name: '에너지 흡수',   desc: '적 처치 시 타워 HP 1 회복',                       cost: 10, effect: { lifeSteal: 1 } },
+    { id: 'resonanceWave',   name: '공진 파동',     desc: '감전 상태 적에게 주는 피해 +20%',                  cost: 12, effect: { slowedDmgBonus: 0.2 } },
+    { id: 'emergencyPower',  name: '비상 전원',     desc: '타워 HP 30% 이하 시 발사 간격 -20%',               cost: 15, effect: { lowHpFireMult: 0.8 } }
+];
+
+function getObsWeaponLevel(weaponId) {
+    return obsWeaponLevels[weaponId] || 1;
+}
+
+function getObsWeaponGrade(weaponId) {
+    return obsWeaponGrades[weaponId] || 'D';
+}
+
+function getObsWeaponBranch(weaponId) {
+    return obsWeaponGrades[weaponId + '_branch'] || null;
+}
+
+function getObsWeaponSocketList(weaponId) {
+    return obsWeaponSockets[weaponId] || [];
+}
+
+function getObsWeaponSocketEffect(weaponId) {
+    const sockets = getObsWeaponSocketList(weaponId);
+    const eff = { fireIntervalMult: 1, rangeBonus: 0, critBonus: 0, atkMult: 1, chainRadius: 0, lifeSteal: 0, slowedDmgBonus: 0, lowHpFireMult: 1 };
+    sockets.forEach(nodeId => {
+        const node = OBS_SOCKET_NODES.find(n => n.id === nodeId);
+        if (!node) return;
+        const e = node.effect;
+        if (e.fireIntervalMult) eff.fireIntervalMult *= e.fireIntervalMult;
+        if (e.rangeBonus)       eff.rangeBonus += e.rangeBonus;
+        if (e.critBonus)        eff.critBonus += e.critBonus;
+        if (e.atkMult)          eff.atkMult *= e.atkMult;
+        if (e.chainRadius)      eff.chainRadius += e.chainRadius;
+        if (e.lifeSteal)        eff.lifeSteal += e.lifeSteal;
+        if (e.slowedDmgBonus)   eff.slowedDmgBonus += e.slowedDmgBonus;
+        if (e.lowHpFireMult)    eff.lowHpFireMult = Math.min(eff.lowHpFireMult, e.lowHpFireMult);
+    });
+    return eff;
+}
+
+function getObsWeaponLevelAtkMult(weaponId) {
+    const lv = getObsWeaponLevel(weaponId);
+    return Math.pow(1.05, lv - 1);
+}
+
+function getObsWeaponLevelFireMult(weaponId) {
+    const lv = getObsWeaponLevel(weaponId);
+    if (lv < 6) return 1;
+    return Math.pow(0.98, lv - 5);
+}
+
+function getObsWeaponLevelCritBonus(weaponId) {
+    const lv = getObsWeaponLevel(weaponId);
+    if (lv < 11) return 0;
+    return (lv - 10) * 0.01;
+}
+
+function getObsWeaponLevelRangeBonus(weaponId) {
+    const lv = getObsWeaponLevel(weaponId);
+    if (lv < 16) return 0;
+    return (lv - 15) * 5;
+}
+
+function getObsWeaponLevelUpCost(weaponId) {
+    const lv = getObsWeaponLevel(weaponId);
+    if (lv >= 20) return null;
+    return Math.round(200 * lv * Math.pow(1.3, lv - 1));
+}
+
+function saveObsEnhancement() {
+    localStorage.setItem('nodebuster_obs_weapon_levels', JSON.stringify(obsWeaponLevels));
+    localStorage.setItem('nodebuster_obs_weapon_grades', JSON.stringify(obsWeaponGrades));
+    localStorage.setItem('nodebuster_obs_weapon_sockets', JSON.stringify(obsWeaponSockets));
+}
+
+function refreshCurrencyDisplays() {
+    const goldText = document.getElementById('gold-text');
+    if (goldText) goldText.textContent = `GOLD: ${playerGold}`;
+    const shopGold = document.getElementById('shop-gold-display');
+    if (shopGold) shopGold.textContent = playerGold;
+    if (obsShardCountLabel) obsShardCountLabel.textContent = `✦ ${playerEternityShards}`;
+    const coreEl = document.getElementById('core-count');
+    if (coreEl) coreEl.textContent = playerCores;
+}
+
 let obsEquippedWeapon = localStorage.getItem('nodebuster_obs_weapon') || 'coreRayMk1';
 if (!OBSERVATORY_COMPATIBLE_WEAPONS.includes(obsEquippedWeapon)) {
     obsEquippedWeapon = 'coreRayMk1';
@@ -7218,12 +7322,6 @@ if (btnObsItems) btnObsItems.addEventListener('click', () => {
 if (btnCloseObsUpgrades) btnCloseObsUpgrades.addEventListener('click', () => {
     obsUpgradePanel.classList.add('hidden');
 });
-
-// Temporary stub — replaced by Task 6 (enhancement data model)
-function getObsWeaponGrade(weaponId) {
-    const grades = JSON.parse(localStorage.getItem('nodebuster_obs_weapon_grades') || '{}');
-    return grades[weaponId] || 'D';
-}
 
 // --- Stat Multipliers for Observatory ---
 function getObsAtkMult() {
