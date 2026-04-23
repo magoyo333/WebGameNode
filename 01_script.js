@@ -2015,6 +2015,22 @@ function getObservatoryWeaponFireInterval(weaponId) {
     let interval = weapon.obsBaseFireInterval || 3000;
     interval *= getObsFireMult();
     interval *= Math.pow(0.8, observatoryUpgrades.fireRate || 0);
+
+    // Level bonus
+    if (typeof getObsWeaponLevelFireMult === 'function') {
+        interval *= getObsWeaponLevelFireMult(weaponId);
+    }
+
+    // Socket bonus
+    if (typeof getObsWeaponSocketEffect === 'function') {
+        const sockEff = getObsWeaponSocketEffect(weaponId);
+        interval *= sockEff.fireIntervalMult;
+        // Emergency Power socket (low HP)
+        if ((tower.hp / tower.maxHp) <= 0.3) {
+            interval *= sockEff.lowHpFireMult;
+        }
+    }
+
     return Math.max(150, interval);
 }
 
@@ -3746,6 +3762,176 @@ const WEAPONS = {
             this.recoilOffsetY = 0;
         }
     },
+    'arcNode': {
+        name: '아크 노드',
+        isObservatoryCompatible: true,
+        obsBaseFireInterval: 2500,
+        obsBaseDamage: 2,
+        obsRange: 380,
+        obsChainRadius: 200,
+        obsChainCount: 2,
+        _arcFlashes: [],        // [{x1,y1,x2,y2,life}] for rendering
+        _burstQueue: null,      // {target, hitsLeft, nextHitTimer} or null
+        onUpdate: function (dt, angleToMouse) {
+            if (tower.fireTimer > 0) tower.fireTimer -= dt * 1000;
+
+            const branch = getObsWeaponBranch('arcNode');
+            const grade  = getObsWeaponGrade('arcNode');
+            const sockEff = getObsWeaponSocketEffect('arcNode');
+
+            // --- Focus Arc: drain burst queue first ---
+            if (branch === 'focusArc' && this._burstQueue) {
+                const bq = this._burstQueue;
+                bq.nextHitTimer -= dt * 1000;
+                if (bq.nextHitTimer <= 0 && !bq.target.dead) {
+                    const isLastHit = bq.hitsLeft === 1;
+                    const dmgBase = this.obsBaseDamage * getObsAtkMult() * getObsWeaponLevelAtkMult('arcNode') * sockEff.atkMult;
+                    const crit = checkObsCrit();
+                    const slowedBonus = 1 + (bq.target.slowTimer > 0 ? sockEff.slowedDmgBonus : 0);
+                    const dmg = dmgBase * crit.mult * slowedBonus * (isLastHit ? 2 : 1);
+                    applyDamageToEnemy(bq.target, dmg, { lifeSteal: sockEff.lifeSteal });
+                    applyArcNodeSlow(bq.target);
+                    this._arcFlashes.push({ x1: tower.x, y1: tower.y, x2: bq.target.x, y2: bq.target.y, life: 0.18 });
+                    bq.hitsLeft--;
+                    if (bq.hitsLeft <= 0) {
+                        // Grade A overload hit after 300ms
+                        if (grade === 'A') {
+                            const capTarget = bq.target;
+                            const capDmgBase = dmgBase;
+                            setTimeout(() => {
+                                if (!capTarget.dead) {
+                                    applyDamageToEnemy(capTarget, capDmgBase * 3, { lifeSteal: sockEff.lifeSteal });
+                                    this._arcFlashes.push({ x1: tower.x, y1: tower.y, x2: capTarget.x, y2: capTarget.y, life: 0.35 });
+                                }
+                            }, 300);
+                        }
+                        this._burstQueue = null;
+                        tower.maxFireTimer = getObservatoryWeaponFireInterval('arcNode');
+                        tower.fireTimer = tower.maxFireTimer;
+                    } else {
+                        bq.nextHitTimer = 150; // 0.15s between hits
+                    }
+                } else if (bq.nextHitTimer <= 0 && bq.target.dead) {
+                    this._burstQueue = null;
+                    tower.maxFireTimer = getObservatoryWeaponFireInterval('arcNode');
+                    tower.fireTimer = tower.maxFireTimer;
+                }
+                return;  // skip normal fire while burst active
+            }
+
+            if (!isAttackMode || tower.fireTimer > 0) return;
+            const primary = observatoryTarget;
+            if (!primary || primary.dead) return;
+
+            const effectiveRange = this.obsRange + getObsWeaponLevelRangeBonus('arcNode') + sockEff.rangeBonus;
+            const dist = Math.hypot(primary.x - tower.x, primary.y - tower.y);
+            if (dist > effectiveRange) return;
+
+            const dmgBase = this.obsBaseDamage * getObsAtkMult() * getObsWeaponLevelAtkMult('arcNode') * sockEff.atkMult;
+            const crit = checkObsCrit();
+            const critPropagates = (grade === 'C' || grade === 'B' || grade === 'A') && crit.isCrit;
+            const slowedBonus = 1 + (primary.slowTimer > 0 ? sockEff.slowedDmgBonus : 0);
+            const dmg1 = dmgBase * crit.mult * slowedBonus;
+
+            if (branch === 'focusArc') {
+                // Start 3-hit burst instead of chain
+                applyDamageToEnemy(primary, dmg1, { lifeSteal: sockEff.lifeSteal });
+                applyArcNodeSlow(primary);
+                this._arcFlashes.push({ x1: tower.x, y1: tower.y, x2: primary.x, y2: primary.y, life: 0.18 });
+                this._burstQueue = { target: primary, hitsLeft: 2, nextHitTimer: 150 };
+                // Don't reset fireTimer yet; it resets when burst completes
+                tower.pulse = 1.18;
+                return;
+            }
+
+            // --- Storm Arc / Default chain ---
+            applyDamageToEnemy(primary, dmg1, { lifeSteal: sockEff.lifeSteal });
+            applyArcNodeSlow(primary);
+            this._arcFlashes.push({ x1: tower.x, y1: tower.y, x2: primary.x, y2: primary.y, life: 0.18 });
+
+            const chainCountEff = (branch === 'stormArc') ? 4 : this.obsChainCount;
+            const chainDecayRate = (branch === 'stormArc') ? 0.85 : 0.7;
+            const chainRadiusEff = this.obsChainRadius * (branch === 'stormArc' ? 1.3 : 1) + sockEff.chainRadius * (obsEquippedWeapon === 'arcNode' ? 2 : 1);
+
+            const chainTargets = findChainTargets(primary, chainRadiusEff, chainCountEff, [primary]);
+            let prev = primary;
+            let decay = chainDecayRate;
+            chainTargets.forEach(ct => {
+                const chainCrit = critPropagates ? crit : { isCrit: false, mult: 1.0 };
+                const chainSlowed = 1 + (ct.slowTimer > 0 ? sockEff.slowedDmgBonus : 0);
+                const chainDmg = dmg1 * decay * chainCrit.mult * chainSlowed;
+                applyDamageToEnemy(ct, chainDmg, { lifeSteal: sockEff.lifeSteal });
+                applyArcNodeSlow(ct);
+
+                // Grade A Storm Arc: tag for death discharge
+                if (grade === 'A' && branch === 'stormArc') {
+                    ct._onDeathProc = 'arcDischarge';
+                }
+
+                this._arcFlashes.push({ x1: prev.x, y1: prev.y, x2: ct.x, y2: ct.y, life: 0.18 });
+                prev = ct;
+                decay *= chainDecayRate;
+            });
+
+            tower.maxFireTimer = getObservatoryWeaponFireInterval('arcNode');
+            tower.fireTimer = tower.maxFireTimer;
+            tower.pulse = 1.18;
+        },
+        onRender: function (ctx) {
+            if (currentMode !== 'observatory') return;
+
+            // Charge arc ring
+            const ratio = tower.maxFireTimer > 0
+                ? Math.max(0, Math.min(1, 1 - (tower.fireTimer / tower.maxFireTimer)))
+                : 0;
+            ctx.save();
+            ctx.strokeStyle = '#bf7fff';
+            ctx.shadowBlur = 14;
+            ctx.shadowColor = '#bf7fff';
+            ctx.lineWidth = 2.5;
+            ctx.beginPath();
+            ctx.arc(tower.x, tower.y, tower.radius + 10, -Math.PI / 2, -Math.PI / 2 + (Math.PI * 2 * ratio));
+            ctx.stroke();
+            ctx.restore();
+
+            // Draw & age arc flashes
+            this._arcFlashes = this._arcFlashes.filter(f => f.life > 0);
+            this._arcFlashes.forEach(f => {
+                const alpha = f.life / 0.18;
+                ctx.save();
+                ctx.strokeStyle = `rgba(191,127,255,${alpha})`;
+                ctx.shadowBlur = 18 * alpha;
+                ctx.shadowColor = '#bf7fff';
+                ctx.lineWidth = 2 * alpha + 1;
+                const mx = (f.x1 + f.x2) / 2 + (Math.random() - 0.5) * 20;
+                const my = (f.y1 + f.y2) / 2 + (Math.random() - 0.5) * 20;
+                ctx.beginPath();
+                ctx.moveTo(f.x1, f.y1);
+                ctx.lineTo(mx, my);
+                ctx.lineTo(f.x2, f.y2);
+                ctx.stroke();
+                ctx.restore();
+                f.life -= (1 / 60);
+            });
+
+            // Range indicator
+            const target = observatoryTarget;
+            if (target && !target.dead) {
+                ctx.save();
+                ctx.strokeStyle = 'rgba(191,127,255,0.2)';
+                ctx.lineWidth = 1;
+                ctx.beginPath();
+                ctx.arc(tower.x, tower.y, this.obsRange, 0, Math.PI * 2);
+                ctx.stroke();
+                ctx.restore();
+            }
+        },
+        onEquip: function () {
+            tower.fireTimer = 0;
+            tower.maxFireTimer = getObservatoryWeaponFireInterval('arcNode');
+            this._arcFlashes = [];
+        }
+    },
     'chainSawChakram': {
         name: 'Chain Saw Chakram',
         onMouseDown: function (e) { this.isHolding = true; },
@@ -3882,7 +4068,7 @@ let isCharging = false;
 let chargeStartTime = 0;
 let currentChargeRatio = 0;
 let equippedWeapon = localStorage.getItem('nodebuster_equipped_weapon') || 'dualBow';
-const OBSERVATORY_COMPATIBLE_WEAPONS = ['coreRayMk1'];
+const OBSERVATORY_COMPATIBLE_WEAPONS = ['coreRayMk1', 'arcNode'];
 
 // Force Dual Bow as starting weapon for existing users one-time
 if (!localStorage.getItem('nodebuster_dual_bow_forced')) {
@@ -7089,6 +7275,110 @@ let obsTowerSkills = JSON.parse(localStorage.getItem('nodebuster_obs_tower_skill
     T_HP: 0, T_ATK: 0, T_SPEED: 0, T_CRIT: 0, T_REGEN: 0, T_FIRE: 0
 };
 
+// --- Observatory Weapon Enhancement State ---
+let obsWeaponLevels = JSON.parse(localStorage.getItem('nodebuster_obs_weapon_levels') || '{}');
+let obsWeaponGrades = JSON.parse(localStorage.getItem('nodebuster_obs_weapon_grades') || '{}');
+let obsWeaponSockets = JSON.parse(localStorage.getItem('nodebuster_obs_weapon_sockets') || '{}');
+
+const OBS_GRADE_ORDER = ['D', 'C', 'B', 'A'];
+const OBS_GRADE_EVOLUTION_COST = { C: 10, B: 25, A: 50 };
+const OBS_GRADE_B_BRANCHES = {
+    arcNode: [
+        { id: 'stormArc', name: '스톰 아크', desc: '연쇄 횟수 4회, 연쇄 반경 +30%, 피해 감쇠 -15%로 완화. 물량 특화.' },
+        { id: 'focusArc', name: '포커스 아크', desc: '연쇄 제거. 단일 대상에 3타 즉발 연속 타격. 마지막 타격 2배 피해. 단일 특화.' }
+    ]
+};
+const OBS_SOCKET_NODES = [
+    { id: 'elasticEnergy',   name: '탄성 에너지',   desc: '발사 간격 -10%',                               cost: 5,  effect: { fireIntervalMult: 0.9 } },
+    { id: 'precisionAim',    name: '정밀 조준',     desc: '사거리 +60',                                   cost: 5,  effect: { rangeBonus: 60 } },
+    { id: 'chargeCircuit',   name: '충전 회로',     desc: '치명타 확률 +5%',                               cost: 8,  effect: { critBonus: 0.05 } },
+    { id: 'overvoltage',     name: '과전압',        desc: '공격력 +12%',                                  cost: 8,  effect: { atkMult: 1.12 } },
+    { id: 'chainAmplifier',  name: '연쇄 증폭기',   desc: '연쇄 반경 +40 (아크 노드 전용 효율 2배)',          cost: 10, effect: { chainRadius: 40 } },
+    { id: 'energyAbsorb',    name: '에너지 흡수',   desc: '적 처치 시 타워 HP 1 회복',                       cost: 10, effect: { lifeSteal: 1 } },
+    { id: 'resonanceWave',   name: '공진 파동',     desc: '감전 상태 적에게 주는 피해 +20%',                  cost: 12, effect: { slowedDmgBonus: 0.2 } },
+    { id: 'emergencyPower',  name: '비상 전원',     desc: '타워 HP 30% 이하 시 발사 간격 -20%',               cost: 15, effect: { lowHpFireMult: 0.8 } }
+];
+
+function getObsWeaponLevel(weaponId) {
+    return obsWeaponLevels[weaponId] || 1;
+}
+
+function getObsWeaponGrade(weaponId) {
+    return obsWeaponGrades[weaponId] || 'D';
+}
+
+function getObsWeaponBranch(weaponId) {
+    return obsWeaponGrades[weaponId + '_branch'] || null;
+}
+
+function getObsWeaponSocketList(weaponId) {
+    return obsWeaponSockets[weaponId] || [];
+}
+
+function getObsWeaponSocketEffect(weaponId) {
+    const sockets = getObsWeaponSocketList(weaponId);
+    const eff = { fireIntervalMult: 1, rangeBonus: 0, critBonus: 0, atkMult: 1, chainRadius: 0, lifeSteal: 0, slowedDmgBonus: 0, lowHpFireMult: 1 };
+    sockets.forEach(nodeId => {
+        const node = OBS_SOCKET_NODES.find(n => n.id === nodeId);
+        if (!node) return;
+        const e = node.effect;
+        if (e.fireIntervalMult) eff.fireIntervalMult *= e.fireIntervalMult;
+        if (e.rangeBonus)       eff.rangeBonus += e.rangeBonus;
+        if (e.critBonus)        eff.critBonus += e.critBonus;
+        if (e.atkMult)          eff.atkMult *= e.atkMult;
+        if (e.chainRadius)      eff.chainRadius += e.chainRadius;
+        if (e.lifeSteal)        eff.lifeSteal += e.lifeSteal;
+        if (e.slowedDmgBonus)   eff.slowedDmgBonus += e.slowedDmgBonus;
+        if (e.lowHpFireMult)    eff.lowHpFireMult = Math.min(eff.lowHpFireMult, e.lowHpFireMult);
+    });
+    return eff;
+}
+
+function getObsWeaponLevelAtkMult(weaponId) {
+    const lv = getObsWeaponLevel(weaponId);
+    return Math.pow(1.05, lv - 1);
+}
+
+function getObsWeaponLevelFireMult(weaponId) {
+    const lv = getObsWeaponLevel(weaponId);
+    if (lv < 6) return 1;
+    return Math.pow(0.98, lv - 5);
+}
+
+function getObsWeaponLevelCritBonus(weaponId) {
+    const lv = getObsWeaponLevel(weaponId);
+    if (lv < 11) return 0;
+    return (lv - 10) * 0.01;
+}
+
+function getObsWeaponLevelRangeBonus(weaponId) {
+    const lv = getObsWeaponLevel(weaponId);
+    if (lv < 16) return 0;
+    return (lv - 15) * 5;
+}
+
+function getObsWeaponLevelUpCost(weaponId) {
+    const lv = getObsWeaponLevel(weaponId);
+    if (lv >= 20) return null;
+    return Math.round(200 * lv * Math.pow(1.3, lv - 1));
+}
+
+function saveObsEnhancement() {
+    localStorage.setItem('nodebuster_obs_weapon_levels', JSON.stringify(obsWeaponLevels));
+    localStorage.setItem('nodebuster_obs_weapon_grades', JSON.stringify(obsWeaponGrades));
+    localStorage.setItem('nodebuster_obs_weapon_sockets', JSON.stringify(obsWeaponSockets));
+}
+
+function refreshCurrencyDisplays() {
+    const goldText = document.getElementById('gold-text');
+    if (goldText) goldText.textContent = `GOLD: ${playerGold}`;
+    const shopGold = document.getElementById('shop-gold-display');
+    if (shopGold) shopGold.textContent = playerGold;
+    if (obsShardCountLabel) obsShardCountLabel.textContent = `✦ ${playerEternityShards}`;
+    const coreEl = document.getElementById('core-count');
+    if (coreEl) coreEl.textContent = playerCores;
+}
+
 let obsEquippedWeapon = localStorage.getItem('nodebuster_obs_weapon') || 'coreRayMk1';
 if (!OBSERVATORY_COMPATIBLE_WEAPONS.includes(obsEquippedWeapon)) {
     obsEquippedWeapon = 'coreRayMk1';
@@ -7371,7 +7661,274 @@ function renderObsTowerTab(tab) {
             }
             obsTowerTabContent.appendChild(card);
         });
+    } else if (tab === 'enhance') {
+        renderObsEnhanceTab(obsTowerTabContent);
     }
+}
+
+function renderObsEnhanceTab(container) {
+    container.innerHTML = '';
+    const weaponId = obsEquippedWeapon;
+    const weapon = WEAPONS[weaponId];
+    if (!weapon || !weapon.isObservatoryCompatible) {
+        container.innerHTML = '<div style="color:#aaa;padding:20px;text-align:center;">관측소 호환 무기를 장착하세요.</div>';
+        return;
+    }
+    const subTabBar = document.createElement('div');
+    subTabBar.style.cssText = 'display:flex;gap:6px;margin-bottom:14px;';
+    const subTabs = ['level', 'grade', 'socket'];
+    const subTabLabels = { level: 'Lv강화', grade: '등급진화', socket: '소켓' };
+    let currentSubTab = 'level';
+    const subContent = document.createElement('div');
+    function renderSubContent() {
+        subContent.innerHTML = '';
+        if (currentSubTab === 'level')  renderLevelTab(subContent, weaponId);
+        if (currentSubTab === 'grade')  renderGradeTab(subContent, weaponId);
+        if (currentSubTab === 'socket') renderSocketTab(subContent, weaponId);
+    }
+    subTabs.forEach(t => {
+        const btn = document.createElement('button');
+        btn.textContent = subTabLabels[t];
+        btn.style.cssText = `flex:1;padding:6px;background:${t==='level'?'#1a3a5a':'rgba(255,255,255,0.05)'};color:#00ffff;border:1px solid rgba(0,255,255,0.3);border-radius:4px;cursor:pointer;font-size:0.75rem;`;
+        btn.addEventListener('click', () => {
+            currentSubTab = t;
+            subTabBar.querySelectorAll('button').forEach((b, i) => {
+                b.style.background = subTabs[i] === t ? '#1a3a5a' : 'rgba(255,255,255,0.05)';
+            });
+            renderSubContent();
+        });
+        subTabBar.appendChild(btn);
+    });
+    container.appendChild(subTabBar);
+    container.appendChild(subContent);
+    renderSubContent();
+}
+
+function renderLevelTab(container, weaponId) {
+    const lv = getObsWeaponLevel(weaponId);
+    const cost = getObsWeaponLevelUpCost(weaponId);
+    const isMax = lv >= 20;
+    const canAfford = cost !== null && playerGold >= cost;
+    const atkBonus = Math.round((getObsWeaponLevelAtkMult(weaponId) - 1) * 100);
+    const fireBonus = Math.round((1 - getObsWeaponLevelFireMult(weaponId)) * 100);
+    const critBonus = Math.round(getObsWeaponLevelCritBonus(weaponId) * 100);
+    const rangeBonus = getObsWeaponLevelRangeBonus(weaponId);
+    const milestones = [5, 10, 15, 20];
+    const milestoneDesc = { 5: '전용 패시브 해금', 10: '등급 진화 해금', 15: '소켓 슬롯 +1', 20: '전 스탯 +15%' };
+    container.innerHTML = `
+        <div style="background:rgba(0,255,255,0.05);border:1px solid rgba(0,255,255,0.2);border-radius:8px;padding:14px;margin-bottom:12px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;">
+                <span style="color:#00ffff;font-weight:bold;">레벨 강화</span>
+                <span style="color:#ffd700;font-size:1.1rem;font-weight:bold;">Lv. ${lv} / 20</span>
+            </div>
+            <div style="margin-top:10px;display:grid;grid-template-columns:1fr 1fr;gap:8px;font-size:0.72rem;color:#aaa;">
+                <div>공격력: <span style="color:#8ffcff;">+${atkBonus}%</span></div>
+                <div>발사간격: <span style="color:#8ffcff;">${fireBonus > 0 ? '-'+fireBonus+'%' : '없음'}</span></div>
+                <div>치명타: <span style="color:#8ffcff;">${critBonus > 0 ? '+'+critBonus+'%' : '없음'}</span></div>
+                <div>사거리: <span style="color:#8ffcff;">${rangeBonus > 0 ? '+'+rangeBonus : '없음'}</span></div>
+            </div>
+        </div>
+        <div style="text-align:center;margin-bottom:12px;">
+            ${isMax
+                ? '<div style="color:#ffd700;font-size:0.9rem;padding:12px;">✦ 최대 레벨 달성</div>'
+                : `<div style="color:#aaa;font-size:0.75rem;margin-bottom:8px;">다음 강화: <span style="color:#ffd700;">💰 ${cost?.toLocaleString()} G</span></div>
+                   <button id="btn-obs-level-up" style="padding:10px 28px;background:${canAfford?'#1a4a2a':'rgba(255,255,255,0.05)'};color:${canAfford?'#00ff88':'#666'};border:1px solid ${canAfford?'rgba(0,255,136,0.5)':'rgba(255,255,255,0.1)'};border-radius:6px;cursor:${canAfford?'pointer':'default'};font-size:0.9rem;">강화하기</button>`
+            }
+        </div>
+        ${milestones.map(m => `
+            <div style="display:flex;justify-content:space-between;align-items:center;padding:6px 10px;margin-top:4px;background:rgba(255,255,255,0.03);border-radius:4px;border-left:3px solid ${lv>=m?'#ffd700':'#333'};">
+                <span style="font-size:0.7rem;color:${lv>=m?'#ffd700':'#666'};">Lv.${m}</span>
+                <span style="font-size:0.68rem;color:${lv>=m?'#aaa':'#444'};">${milestoneDesc[m]}</span>
+            </div>
+        `).join('')}
+    `;
+    const btnUp = container.querySelector('#btn-obs-level-up');
+    if (btnUp && canAfford) {
+        btnUp.addEventListener('click', () => {
+            playerGold -= cost;
+            refreshCurrencyDisplays();
+            obsWeaponLevels[weaponId] = lv + 1;
+            saveObsEnhancement();
+            addObservatoryLog(`${WEAPONS[weaponId].name} Lv.${lv+1} 강화`);
+            renderLevelTab(container, weaponId);
+        });
+    }
+}
+
+function renderGradeTab(container, weaponId) {
+    const lv = getObsWeaponLevel(weaponId);
+    const grade = getObsWeaponGrade(weaponId);
+    const branch = getObsWeaponBranch(weaponId);
+    const gradeIdx = OBS_GRADE_ORDER.indexOf(grade);
+    const nextGrade = OBS_GRADE_ORDER[gradeIdx + 1] || null;
+    const unlocked = lv >= 10;
+    const cost = nextGrade ? OBS_GRADE_EVOLUTION_COST[nextGrade] : null;
+    const canAfford = cost !== null && playerEternityShards >= cost;
+    const gradeColors = { D: '#aaa', C: '#00ffcc', B: '#bf7fff', A: '#ffd700' };
+    const gradeDescs = {
+        C: '감전 지속 1.0초 / 치명타 시 연쇄에도 치명타 전파',
+        B: '⚠️ 영구 분기 선택 — 변경 불가',
+        A: branch === 'stormArc' ? '감전 적 사망 시 소형 방전 / 감전 1.5초' : '3타 후 과부하 타격 (3배 피해)'
+    };
+    container.innerHTML = `
+        <div style="text-align:center;padding:10px;">
+            <div style="font-size:2rem;color:${gradeColors[grade]};font-weight:bold;">[${grade}]</div>
+            ${branch ? `<div style="font-size:0.72rem;color:#bf7fff;margin-top:4px;">분기: ${OBS_GRADE_B_BRANCHES[weaponId]?.find(b=>b.id===branch)?.name||branch}</div>` : ''}
+        </div>
+        ${!unlocked ? '<div style="color:#888;text-align:center;font-size:0.75rem;padding:12px;">등급 진화는 Lv.10 이상 필요합니다.</div>' : ''}
+        ${unlocked && !nextGrade ? '<div style="color:#ffd700;text-align:center;padding:12px;">✦ 최고 등급 달성</div>' : ''}
+        ${unlocked && nextGrade ? `
+            <div style="background:rgba(255,255,255,0.04);border:1px solid rgba(191,127,255,0.3);border-radius:8px;padding:12px;margin-top:10px;">
+                <div style="color:#bf7fff;font-size:0.8rem;font-weight:bold;margin-bottom:6px;">다음: [${nextGrade}]</div>
+                <div style="font-size:0.7rem;color:#aaa;margin-bottom:10px;">${gradeDescs[nextGrade]||''}</div>
+                <div style="text-align:center;">
+                    <div style="color:#aaa;font-size:0.72rem;margin-bottom:8px;">✦ ${cost} 파편</div>
+                    <button id="btn-obs-grade-up" style="padding:9px 24px;background:${canAfford?'#2a1a4a':'rgba(255,255,255,0.05)'};color:${canAfford?'#bf7fff':'#666'};border:1px solid ${canAfford?'rgba(191,127,255,0.5)':'rgba(255,255,255,0.1)'};border-radius:6px;cursor:${canAfford?'pointer':'default'};font-size:0.85rem;">
+                        ${nextGrade==='B'&&!branch?'분기 선택 후 진화':'등급 진화'}
+                    </button>
+                </div>
+            </div>
+        ` : ''}
+    `;
+    const btnGrade = container.querySelector('#btn-obs-grade-up');
+    if (btnGrade && unlocked && canAfford && nextGrade) {
+        btnGrade.addEventListener('click', () => {
+            if (nextGrade === 'B' && !branch) {
+                showBranchModal(weaponId, () => renderGradeTab(container, weaponId));
+                return;
+            }
+            playerEternityShards -= cost;
+            refreshCurrencyDisplays();
+            obsWeaponGrades[weaponId] = nextGrade;
+            saveObsEnhancement();
+            addObservatoryLog(`${WEAPONS[weaponId].name} [${nextGrade}] 진화`);
+            renderGradeTab(container, weaponId);
+        });
+    }
+}
+
+function showBranchModal(weaponId, onClose) {
+    const branches = OBS_GRADE_B_BRANCHES[weaponId];
+    if (!branches) return;
+    const overlay = document.createElement('div');
+    overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.8);z-index:9999;display:flex;align-items:center;justify-content:center;';
+    overlay.innerHTML = `
+        <div style="background:#0a1a2a;border:2px solid rgba(191,127,255,0.6);border-radius:12px;padding:24px;max-width:420px;width:90%;font-family:monospace;">
+            <div style="color:#bf7fff;font-size:1rem;font-weight:bold;margin-bottom:6px;">⚠️ 영구 분기 선택</div>
+            <div style="color:#888;font-size:0.72rem;margin-bottom:16px;">선택 후 변경할 수 없습니다.</div>
+            ${branches.map(b=>`
+                <div class="branch-option" data-id="${b.id}" style="background:rgba(255,255,255,0.04);border:1px solid rgba(191,127,255,0.25);border-radius:8px;padding:12px;margin-bottom:10px;cursor:pointer;">
+                    <div style="color:#bf7fff;font-weight:bold;font-size:0.85rem;margin-bottom:5px;">${b.name}</div>
+                    <div style="color:#aaa;font-size:0.7rem;">${b.desc}</div>
+                </div>
+            `).join('')}
+            <button id="btn-branch-cancel" style="margin-top:10px;width:100%;padding:8px;background:rgba(255,255,255,0.05);color:#888;border:1px solid rgba(255,255,255,0.15);border-radius:6px;cursor:pointer;font-size:0.8rem;">취소</button>
+        </div>
+    `;
+    document.body.appendChild(overlay);
+    overlay.querySelectorAll('.branch-option').forEach(el => {
+        el.addEventListener('click', () => {
+            const branchId = el.dataset.id;
+            const c = OBS_GRADE_EVOLUTION_COST['B'];
+            playerEternityShards -= c;
+            refreshCurrencyDisplays();
+            obsWeaponGrades[weaponId] = 'B';
+            obsWeaponGrades[weaponId + '_branch'] = branchId;
+            saveObsEnhancement();
+            addObservatoryLog(`분기: ${branches.find(b=>b.id===branchId)?.name}`);
+            document.body.removeChild(overlay);
+            onClose();
+        });
+    });
+    overlay.querySelector('#btn-branch-cancel').addEventListener('click', () => {
+        document.body.removeChild(overlay);
+    });
+}
+
+function renderSocketTab(container, weaponId) {
+    const lv = getObsWeaponLevel(weaponId);
+    const maxSlots = lv >= 15 ? 3 : 2;
+    const equipped = getObsWeaponSocketList(weaponId);
+    container.innerHTML = '';
+    const slotSection = document.createElement('div');
+    slotSection.style.cssText = 'display:flex;gap:8px;margin-bottom:14px;justify-content:center;';
+    for (let i = 0; i < 3; i++) {
+        const slot = document.createElement('div');
+        const isLocked = i >= maxSlots;
+        const nodeId = equipped[i] || null;
+        const node = OBS_SOCKET_NODES.find(n => n.id === nodeId);
+        slot.style.cssText = `width:80px;height:80px;border:2px solid ${isLocked?'#333':nodeId?'rgba(191,127,255,0.6)':'rgba(0,255,255,0.3)'};border-radius:8px;display:flex;flex-direction:column;align-items:center;justify-content:center;background:${isLocked?'rgba(0,0,0,0.2)':nodeId?'rgba(60,0,80,0.4)':'rgba(0,0,0,0.2)'};cursor:${!isLocked&&nodeId?'pointer':'default'};`;
+        if (isLocked) {
+            slot.innerHTML = '<div style="color:#444;font-size:0.65rem;text-align:center;">잠금<br>Lv.15</div>';
+        } else if (node) {
+            slot.innerHTML = `<div style="color:#bf7fff;font-size:0.65rem;font-weight:bold;text-align:center;padding:4px;">${node.name}</div><div style="font-size:0.55rem;color:#888;margin-top:2px;">클릭 해제(🔷3)</div>`;
+            slot.addEventListener('click', () => {
+                if (playerCores < 3) return;
+                playerCores -= 3;
+                refreshCurrencyDisplays();
+                const newEq = [...equipped]; newEq.splice(i, 1);
+                obsWeaponSockets[weaponId] = newEq;
+                saveObsEnhancement();
+                addObservatoryLog(`소켓 제거: ${node.name}`);
+                renderSocketTab(container, weaponId);
+            });
+        } else {
+            slot.innerHTML = '<div style="color:#444;font-size:0.65rem;">빈 슬롯</div>';
+        }
+        slotSection.appendChild(slot);
+    }
+    container.appendChild(slotSection);
+    const title = document.createElement('div');
+    title.style.cssText = 'color:#aaa;font-size:0.7rem;margin-bottom:8px;';
+    title.textContent = '소켓 노드 — 클릭하여 장착';
+    container.appendChild(title);
+    OBS_SOCKET_NODES.forEach(node => {
+        const isEquipped = equipped.includes(node.id);
+        const isFull = equipped.length >= maxSlots;
+        const canEquip = !isEquipped && !isFull && playerCores >= node.cost;
+        const row = document.createElement('div');
+        row.style.cssText = `display:flex;justify-content:space-between;align-items:center;padding:8px 10px;margin-bottom:6px;background:${isEquipped?'rgba(60,0,80,0.4)':'rgba(255,255,255,0.03)'};border:1px solid ${isEquipped?'rgba(191,127,255,0.4)':'rgba(255,255,255,0.08)'};border-radius:6px;`;
+        row.innerHTML = `
+            <div style="flex:1;">
+                <div style="color:${isEquipped?'#bf7fff':'#ccc'};font-size:0.75rem;font-weight:bold;">${node.name}</div>
+                <div style="color:#888;font-size:0.65rem;margin-top:2px;">${node.desc}</div>
+            </div>
+            <div style="margin-left:10px;">
+                ${isEquipped
+                    ? `<button class="sock-remove" data-id="${node.id}" style="padding:4px 10px;font-size:0.65rem;background:rgba(255,0,0,0.1);color:${playerCores>=3?'#ff8888':'#555'};border:1px solid ${playerCores>=3?'rgba(255,100,100,0.4)':'rgba(255,255,255,0.1)'};border-radius:4px;cursor:${playerCores>=3?'pointer':'default'};">제거(🔷3)</button>`
+                    : `<button class="sock-equip" data-id="${node.id}" style="padding:4px 10px;font-size:0.65rem;background:${canEquip?'rgba(0,80,40,0.4)':'rgba(255,255,255,0.03)'};color:${canEquip?'#00ff88':'#555'};border:1px solid ${canEquip?'rgba(0,255,136,0.3)':'rgba(255,255,255,0.08)'};border-radius:4px;cursor:${canEquip?'pointer':'default'};">장착(🔷${node.cost})</button>`
+                }
+            </div>
+        `;
+        container.appendChild(row);
+    });
+    container.querySelectorAll('.sock-equip').forEach(btn => {
+        btn.addEventListener('click', () => {
+            const nodeId = btn.dataset.id;
+            const node = OBS_SOCKET_NODES.find(n => n.id === nodeId);
+            const cur = getObsWeaponSocketList(weaponId);
+            if (cur.length >= maxSlots || cur.includes(nodeId) || playerCores < node.cost) return;
+            playerCores -= node.cost;
+            refreshCurrencyDisplays();
+            obsWeaponSockets[weaponId] = [...cur, nodeId];
+            saveObsEnhancement();
+            addObservatoryLog(`소켓 장착: ${node.name}`);
+            renderSocketTab(container, weaponId);
+        });
+    });
+    container.querySelectorAll('.sock-remove').forEach(btn => {
+        btn.addEventListener('click', () => {
+            const nodeId = btn.dataset.id;
+            if (playerCores < 3) return;
+            playerCores -= 3;
+            refreshCurrencyDisplays();
+            const cur = getObsWeaponSocketList(weaponId);
+            obsWeaponSockets[weaponId] = cur.filter(id => id !== nodeId);
+            saveObsEnhancement();
+            addObservatoryLog(`소켓 제거: ${OBS_SOCKET_NODES.find(n=>n.id===nodeId)?.name}`);
+            renderSocketTab(container, weaponId);
+        });
+    });
 }
 
 function renderObsUpgrades() {
@@ -8169,6 +8726,54 @@ function findNearestEnemy(x, y, maxRange = 1000) {
         }
     });
     return target;
+}
+
+function findChainTargets(origin, radius, count, exclude) {
+    const result = [];
+    const excluded = new Set(exclude);
+    const candidates = enemies.filter(e =>
+        !e.dead && !isPassiveEntity(e) && !excluded.has(e) &&
+        Math.hypot(e.x - origin.x, e.y - origin.y) <= radius
+    );
+    candidates.sort((a, b) =>
+        Math.hypot(a.x - origin.x, a.y - origin.y) -
+        Math.hypot(b.x - origin.x, b.y - origin.y)
+    );
+    for (let i = 0; i < Math.min(count, candidates.length); i++) {
+        result.push(candidates[i]);
+        excluded.add(candidates[i]);
+    }
+    return result;
+}
+
+function applyArcNodeSlow(enemy) {
+    if (!enemy || enemy.dead) return;
+    const grade = getObsWeaponGrade('arcNode');
+    const duration = (grade === 'C' || grade === 'B' || grade === 'A') ? 1.0 : 0.5;
+    enemy.slowTimer = duration;
+    enemy.slowFactor = 0.8;
+}
+
+function applyDamageToEnemy(enemy, dmg, opts) {
+    if (!enemy || enemy.dead) return;
+    const wasAlive = !enemy.dead;
+    enemy.hp -= dmg;
+    if (enemy.hp <= 0 && wasAlive) {
+        enemy.dead = true;
+        // Grade A Storm Arc death discharge
+        if (enemy._onDeathProc === 'arcDischarge') {
+            enemies.forEach(nearby => {
+                if (!nearby.dead && nearby !== enemy && Math.hypot(nearby.x - enemy.x, nearby.y - enemy.y) < 120) {
+                    nearby.hp -= 1;
+                    applyArcNodeSlow(nearby);
+                    if (nearby.hp <= 0) nearby.dead = true;
+                }
+            });
+        }
+        if (opts && opts.lifeSteal) {
+            tower.hp = Math.min(tower.maxHp, tower.hp + opts.lifeSteal);
+        }
+    }
 }
 
 
@@ -9599,8 +10204,15 @@ function gameLoop(timestamp) {
             }
 
             // Base movement
-            e.x += e.vx * dt;
-            e.y += e.vy * dt;
+            if (e.slowTimer > 0) {
+                e.slowTimer -= dt;
+                const sf = e.slowFactor ?? 1;
+                e.x += e.vx * dt * sf;
+                e.y += e.vy * dt * sf;
+            } else {
+                e.x += e.vx * dt;
+                e.y += e.vy * dt;
+            }
 
             // --- Tower Collision Danger Mechanic ---
             // If not a boss and not a specific harmless effect, check collision with tower
@@ -11393,6 +12005,18 @@ function render() {
                     }
                 }
             }
+
+            // Arc Node slow tint
+            if (e.slowTimer > 0) {
+                ctx.save();
+                ctx.globalAlpha = 0.35;
+                ctx.fillStyle = '#7fbfff';
+                ctx.beginPath();
+                ctx.arc(e.x, e.y, (e.radius || 20) + 3, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.restore();
+            }
+
             ctx.restore();
         });
 
