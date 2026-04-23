@@ -8271,6 +8271,42 @@ function findNearestEnemy(x, y, maxRange = 1000) {
     return target;
 }
 
+function findChainTargets(origin, radius, count, exclude) {
+    const result = [];
+    const excluded = new Set(exclude);
+    const candidates = enemies.filter(e =>
+        !e.dead && !isPassiveEntity(e) && !excluded.has(e) &&
+        Math.hypot(e.x - origin.x, e.y - origin.y) <= radius
+    );
+    candidates.sort((a, b) =>
+        Math.hypot(a.x - origin.x, a.y - origin.y) -
+        Math.hypot(b.x - origin.x, b.y - origin.y)
+    );
+    for (let i = 0; i < Math.min(count, candidates.length); i++) {
+        result.push(candidates[i]);
+        excluded.add(candidates[i]);
+    }
+    return result;
+}
+
+function applyArcNodeSlow(enemy) {
+    if (!enemy || enemy.dead) return;
+    enemy.slowTimer = 0.5;
+    enemy.slowFactor = 0.8;
+}
+
+function applyDamageToEnemy(enemy, dmg, opts) {
+    if (!enemy || enemy.dead) return;
+    const wasAlive = !enemy.dead;
+    enemy.hp -= dmg;
+    if (enemy.hp <= 0 && wasAlive) {
+        enemy.dead = true;
+        if (opts && opts.lifeSteal) {
+            tower.hp = Math.min(tower.maxHp, tower.hp + opts.lifeSteal);
+        }
+    }
+}
+
 
 
 const AUTO_WEAPON_CLASSES = {
@@ -9699,8 +9735,15 @@ function gameLoop(timestamp) {
             }
 
             // Base movement
-            e.x += e.vx * dt;
-            e.y += e.vy * dt;
+            if (e.slowTimer > 0) {
+                e.slowTimer -= dt;
+                const sf = e.slowFactor ?? 1;
+                e.x += e.vx * dt * sf;
+                e.y += e.vy * dt * sf;
+            } else {
+                e.x += e.vx * dt;
+                e.y += e.vy * dt;
+            }
 
             // --- Tower Collision Danger Mechanic ---
             // If not a boss and not a specific harmless effect, check collision with tower
