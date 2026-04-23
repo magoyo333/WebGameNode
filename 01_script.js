@@ -7789,6 +7789,92 @@ function showBranchModal(weaponId, onClose) {
     });
 }
 
+function renderSocketTab(container, weaponId) {
+    const lv = getObsWeaponLevel(weaponId);
+    const maxSlots = lv >= 15 ? 3 : 2;
+    const equipped = getObsWeaponSocketList(weaponId);
+    container.innerHTML = '';
+    const slotSection = document.createElement('div');
+    slotSection.style.cssText = 'display:flex;gap:8px;margin-bottom:14px;justify-content:center;';
+    for (let i = 0; i < 3; i++) {
+        const slot = document.createElement('div');
+        const isLocked = i >= maxSlots;
+        const nodeId = equipped[i] || null;
+        const node = OBS_SOCKET_NODES.find(n => n.id === nodeId);
+        slot.style.cssText = `width:80px;height:80px;border:2px solid ${isLocked?'#333':nodeId?'rgba(191,127,255,0.6)':'rgba(0,255,255,0.3)'};border-radius:8px;display:flex;flex-direction:column;align-items:center;justify-content:center;background:${isLocked?'rgba(0,0,0,0.2)':nodeId?'rgba(60,0,80,0.4)':'rgba(0,0,0,0.2)'};cursor:${!isLocked&&nodeId?'pointer':'default'};`;
+        if (isLocked) {
+            slot.innerHTML = '<div style="color:#444;font-size:0.65rem;text-align:center;">잠금<br>Lv.15</div>';
+        } else if (node) {
+            slot.innerHTML = `<div style="color:#bf7fff;font-size:0.65rem;font-weight:bold;text-align:center;padding:4px;">${node.name}</div><div style="font-size:0.55rem;color:#888;margin-top:2px;">클릭 해제(🔷3)</div>`;
+            slot.addEventListener('click', () => {
+                if (playerCores < 3) return;
+                playerCores -= 3;
+                refreshCurrencyDisplays();
+                const newEq = [...equipped]; newEq.splice(i, 1);
+                obsWeaponSockets[weaponId] = newEq;
+                saveObsEnhancement();
+                addObservatoryLog(`소켓 제거: ${node.name}`);
+                renderSocketTab(container, weaponId);
+            });
+        } else {
+            slot.innerHTML = '<div style="color:#444;font-size:0.65rem;">빈 슬롯</div>';
+        }
+        slotSection.appendChild(slot);
+    }
+    container.appendChild(slotSection);
+    const title = document.createElement('div');
+    title.style.cssText = 'color:#aaa;font-size:0.7rem;margin-bottom:8px;';
+    title.textContent = '소켓 노드 — 클릭하여 장착';
+    container.appendChild(title);
+    OBS_SOCKET_NODES.forEach(node => {
+        const isEquipped = equipped.includes(node.id);
+        const isFull = equipped.length >= maxSlots;
+        const canEquip = !isEquipped && !isFull && playerCores >= node.cost;
+        const row = document.createElement('div');
+        row.style.cssText = `display:flex;justify-content:space-between;align-items:center;padding:8px 10px;margin-bottom:6px;background:${isEquipped?'rgba(60,0,80,0.4)':'rgba(255,255,255,0.03)'};border:1px solid ${isEquipped?'rgba(191,127,255,0.4)':'rgba(255,255,255,0.08)'};border-radius:6px;`;
+        row.innerHTML = `
+            <div style="flex:1;">
+                <div style="color:${isEquipped?'#bf7fff':'#ccc'};font-size:0.75rem;font-weight:bold;">${node.name}</div>
+                <div style="color:#888;font-size:0.65rem;margin-top:2px;">${node.desc}</div>
+            </div>
+            <div style="margin-left:10px;">
+                ${isEquipped
+                    ? `<button class="sock-remove" data-id="${node.id}" style="padding:4px 10px;font-size:0.65rem;background:rgba(255,0,0,0.1);color:${playerCores>=3?'#ff8888':'#555'};border:1px solid ${playerCores>=3?'rgba(255,100,100,0.4)':'rgba(255,255,255,0.1)'};border-radius:4px;cursor:${playerCores>=3?'pointer':'default'};">제거(🔷3)</button>`
+                    : `<button class="sock-equip" data-id="${node.id}" style="padding:4px 10px;font-size:0.65rem;background:${canEquip?'rgba(0,80,40,0.4)':'rgba(255,255,255,0.03)'};color:${canEquip?'#00ff88':'#555'};border:1px solid ${canEquip?'rgba(0,255,136,0.3)':'rgba(255,255,255,0.08)'};border-radius:4px;cursor:${canEquip?'pointer':'default'};">장착(🔷${node.cost})</button>`
+                }
+            </div>
+        `;
+        container.appendChild(row);
+    });
+    container.querySelectorAll('.sock-equip').forEach(btn => {
+        btn.addEventListener('click', () => {
+            const nodeId = btn.dataset.id;
+            const node = OBS_SOCKET_NODES.find(n => n.id === nodeId);
+            const cur = getObsWeaponSocketList(weaponId);
+            if (cur.length >= maxSlots || cur.includes(nodeId) || playerCores < node.cost) return;
+            playerCores -= node.cost;
+            refreshCurrencyDisplays();
+            obsWeaponSockets[weaponId] = [...cur, nodeId];
+            saveObsEnhancement();
+            addObservatoryLog(`소켓 장착: ${node.name}`);
+            renderSocketTab(container, weaponId);
+        });
+    });
+    container.querySelectorAll('.sock-remove').forEach(btn => {
+        btn.addEventListener('click', () => {
+            const nodeId = btn.dataset.id;
+            if (playerCores < 3) return;
+            playerCores -= 3;
+            refreshCurrencyDisplays();
+            const cur = getObsWeaponSocketList(weaponId);
+            obsWeaponSockets[weaponId] = cur.filter(id => id !== nodeId);
+            saveObsEnhancement();
+            addObservatoryLog(`소켓 제거: ${OBS_SOCKET_NODES.find(n=>n.id===nodeId)?.name}`);
+            renderSocketTab(container, weaponId);
+        });
+    });
+}
+
 function renderObsUpgrades() {
     if (!obsUpgradeList) return;
     obsUpgradeList.innerHTML = '';
