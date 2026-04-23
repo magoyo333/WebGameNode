@@ -3774,12 +3774,15 @@ const WEAPONS = {
 
             this._arcFlashes.push({ x1: tower.x, y1: tower.y, x2: primary.x, y2: primary.y, life: 0.18 });
 
-            // Chain to nearby enemies
+            const grade = getObsWeaponGrade('arcNode');
+            const critPropagates = (grade === 'C' || grade === 'B' || grade === 'A') && crit.isCrit;
+
             const chainTargets = findChainTargets(primary, this.obsChainRadius, this.obsChainCount, [primary]);
             let prev = primary;
             let decay = 0.7;
             chainTargets.forEach(ct => {
-                const chainDmg = dmg1 * decay;
+                const chainCrit = critPropagates ? crit : { isCrit: false, mult: 1.0 };
+                const chainDmg = dmg1 * decay * chainCrit.mult;
                 applyDamageToEnemy(ct, chainDmg);
                 applyArcNodeSlow(ct);
                 this._arcFlashes.push({ x1: prev.x, y1: prev.y, x2: ct.x, y2: ct.y, life: 0.18 });
@@ -7216,6 +7219,12 @@ if (btnCloseObsUpgrades) btnCloseObsUpgrades.addEventListener('click', () => {
     obsUpgradePanel.classList.add('hidden');
 });
 
+// Temporary stub — replaced by Task 6 (enhancement data model)
+function getObsWeaponGrade(weaponId) {
+    const grades = JSON.parse(localStorage.getItem('nodebuster_obs_weapon_grades') || '{}');
+    return grades[weaponId] || 'D';
+}
+
 // --- Stat Multipliers for Observatory ---
 function getObsAtkMult() {
     if (currentMode !== 'observatory') return 1.0;
@@ -8291,7 +8300,9 @@ function findChainTargets(origin, radius, count, exclude) {
 
 function applyArcNodeSlow(enemy) {
     if (!enemy || enemy.dead) return;
-    enemy.slowTimer = 0.5;
+    const grade = getObsWeaponGrade('arcNode');
+    const duration = (grade === 'C' || grade === 'B' || grade === 'A') ? 1.0 : 0.5;
+    enemy.slowTimer = duration;
     enemy.slowFactor = 0.8;
 }
 
