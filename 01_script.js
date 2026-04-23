@@ -3840,7 +3840,11 @@ const WEAPONS = {
                 ctx.restore();
             }
         },
-        onEquip: function () { tower.fireTimer = 0; this._arcFlashes = []; }
+        onEquip: function () {
+            tower.fireTimer = 0;
+            tower.maxFireTimer = getObservatoryWeaponFireInterval('arcNode');
+            this._arcFlashes = [];
+        }
     },
     'chainSawChakram': {
         name: 'Chain Saw Chakram',
