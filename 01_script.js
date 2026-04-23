@@ -2015,6 +2015,22 @@ function getObservatoryWeaponFireInterval(weaponId) {
     let interval = weapon.obsBaseFireInterval || 3000;
     interval *= getObsFireMult();
     interval *= Math.pow(0.8, observatoryUpgrades.fireRate || 0);
+
+    // Level bonus
+    if (typeof getObsWeaponLevelFireMult === 'function') {
+        interval *= getObsWeaponLevelFireMult(weaponId);
+    }
+
+    // Socket bonus
+    if (typeof getObsWeaponSocketEffect === 'function') {
+        const sockEff = getObsWeaponSocketEffect(weaponId);
+        interval *= sockEff.fireIntervalMult;
+        // Emergency Power socket (low HP)
+        if ((tower.hp / tower.maxHp) <= 0.3) {
+            interval *= sockEff.lowHpFireMult;
+        }
+    }
+
     return Math.max(150, interval);
 }
 
@@ -3762,14 +3778,23 @@ const WEAPONS = {
             const primary = observatoryTarget;
             if (!primary || primary.dead) return;
 
+            const sockEff = getObsWeaponSocketEffect('arcNode');
+            const effectiveRange = this.obsRange
+                + getObsWeaponLevelRangeBonus('arcNode')
+                + sockEff.rangeBonus;
             const dist = Math.hypot(primary.x - tower.x, primary.y - tower.y);
-            if (dist > this.obsRange) return;
+            if (dist > effectiveRange) return;
 
-            const dmgBase = this.obsBaseDamage * getObsAtkMult();
+            const dmgBase = this.obsBaseDamage
+                * getObsAtkMult()
+                * getObsWeaponLevelAtkMult('arcNode')
+                * sockEff.atkMult;
             const crit = checkObsCrit();
             const dmg1 = dmgBase * crit.mult;
 
-            applyDamageToEnemy(primary, dmg1);
+            const slowedBonus = 1 + (primary.slowTimer > 0 ? sockEff.slowedDmgBonus : 0);
+            const dmg1Final = dmg1 * slowedBonus;
+            applyDamageToEnemy(primary, dmg1Final, { lifeSteal: sockEff.lifeSteal });
             applyArcNodeSlow(primary);
 
             this._arcFlashes.push({ x1: tower.x, y1: tower.y, x2: primary.x, y2: primary.y, life: 0.18 });
@@ -3777,13 +3802,15 @@ const WEAPONS = {
             const grade = getObsWeaponGrade('arcNode');
             const critPropagates = (grade === 'C' || grade === 'B' || grade === 'A') && crit.isCrit;
 
-            const chainTargets = findChainTargets(primary, this.obsChainRadius, this.obsChainCount, [primary]);
+            const chainRadiusEff = this.obsChainRadius + sockEff.chainRadius * 2;
+            const chainTargets = findChainTargets(primary, chainRadiusEff, this.obsChainCount, [primary]);
             let prev = primary;
             let decay = 0.7;
             chainTargets.forEach(ct => {
                 const chainCrit = critPropagates ? crit : { isCrit: false, mult: 1.0 };
-                const chainDmg = dmg1 * decay * chainCrit.mult;
-                applyDamageToEnemy(ct, chainDmg);
+                const ctSlowedBonus = 1 + (ct.slowTimer > 0 ? sockEff.slowedDmgBonus : 0);
+                const chainDmg = dmg1 * decay * chainCrit.mult * ctSlowedBonus;
+                applyDamageToEnemy(ct, chainDmg, { lifeSteal: sockEff.lifeSteal });
                 applyArcNodeSlow(ct);
                 this._arcFlashes.push({ x1: prev.x, y1: prev.y, x2: ct.x, y2: ct.y, life: 0.18 });
                 prev = ct;
