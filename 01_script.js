@@ -1,4 +1,741 @@
-// --- Player Data & Skill Logic ---
+﻿// --- Player Data & Skill Logic ---
+function updateGoldHUD() {
+    const el = document.getElementById('gold-hud-amount');
+    if (el) el.textContent = playerGold;
+    const legacy = document.getElementById('gold-text');
+    if (legacy) legacy.textContent = `GOLD: ${playerGold}`;
+}
+
+// ============================================================
+//  랜덤 드랍 박스 시스템
+// ============================================================
+const LOOT_BOX_RARITIES = {
+    common:    { color: '#c8c8c8', glow: '#aaaaaa', rim: '#eeeeee', goldMin: 2,   goldMax: 6,   xpMin: 5,   xpMax: 20,  label: 'COMMON',    icon: '□' },
+    uncommon:  { color: '#00dd55', glow: '#00ff66', rim: '#88ffbb', goldMin: 5,   goldMax: 15,  xpMin: 20,  xpMax: 60,  label: 'UNCOMMON',  icon: '◆' },
+    rare:      { color: '#2277ff', glow: '#55aaff', rim: '#99ccff', goldMin: 15,  goldMax: 40,  xpMin: 60,  xpMax: 150, label: 'RARE',      icon: '★' },
+    epic:      { color: '#cc33ff', glow: '#ee77ff', rim: '#ddaaff', goldMin: 40,  goldMax: 100, xpMin: 150, xpMax: 350, label: 'EPIC',      icon: '✦' },
+    legendary: { color: '#ffaa00', glow: '#ffdd33', rim: '#ffe899', goldMin: 100, goldMax: 280, xpMin: 350, xpMax: 900, label: 'LEGENDARY', icon: '◈' },
+};
+
+// 드랍 확률 테이블 (누적 0~1)
+// 전체 드랍율 ≈ 35% — 나머지 65%는 노드랍
+const LOOT_BOX_DROP_TABLE = [
+    { rarity: 'legendary', cumulative: 0.002  },   // 0.2 %
+    { rarity: 'epic',      cumulative: 0.012  },   // 1.0 %
+    { rarity: 'rare',      cumulative: 0.052  },   // 4.0 %
+    { rarity: 'uncommon',  cumulative: 0.152  },   // 10  %
+    { rarity: 'common',    cumulative: 0.352  },   // 20  %
+    // > 0.352 → no drop
+];
+
+/**
+ * 몬스터 사망 위치에 랜덤 박스를 드랍합니다.
+ * @param {number} x @param {number} y @param {boolean} isBoss 보스면 드랍 확률 1
+ */
+function tryDropLootBox(x, y, isBoss = false) {
+    const roll = Math.random();
+    let rarity = null;
+    if (isBoss) {
+        // 보스는 rare 이상 고정 드랍
+        const bossRoll = Math.random();
+        rarity = bossRoll < 0.05 ? 'legendary' : bossRoll < 0.25 ? 'epic' : 'rare';
+    } else {
+        for (const entry of LOOT_BOX_DROP_TABLE) {
+            if (roll < entry.cumulative) { rarity = entry.rarity; break; }
+        }
+    }
+    if (!rarity) return; // no drop
+
+    const cfg = LOOT_BOX_RARITIES[rarity];
+    const gold = cfg.goldMin + Math.floor(Math.random() * (cfg.goldMax - cfg.goldMin + 1));
+    const xp   = cfg.xpMin  + Math.floor(Math.random() * (cfg.xpMax  - cfg.xpMin  + 1));
+
+    // 작은 스캐터 이동
+    const angle = Math.random() * Math.PI * 2;
+    const speed = 40 + Math.random() * 60;
+    dropItems.push({
+        type:         'loot_box',
+        rarity,
+        x, y,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed,
+        radius:       12,
+        life:         12,         // 12초 후 소멸
+        maxLife:      12,
+        goldReward:   gold,
+        xpReward:     xp,
+        pulseT:       0,
+        collected:    false,
+    });
+}
+
+// ============================================================
+//  게임 인벤토리 시스템 (우측 슬라이드 패널)
+// ============================================================
+const GAME_INV_STORAGE_KEY = 'nodebuster_game_inventory';
+const GAME_INV_DEFAULT_SLOTS = 20;
+
+// 아이템 정의 (타입 → 아이콘/이름/설명/희귀도)
+const GAME_ITEM_DEFS = {
+    // 소모품
+    repair_kit:      { icon: '🔧', name: '수리 키트',         rarity: 'common',    desc: '타워 HP를 20% 회복합니다.', type: 'consumable' },
+    energy_core:     { icon: '⚡', name: '에너지 코어',        rarity: 'uncommon',  desc: '다음 웨이브 동안 공격속도 +30%.', type: 'consumable' },
+    shield_frag:     { icon: '🛡️', name: '실드 파편',          rarity: 'uncommon',  desc: '일시적으로 데미지 차단막을 생성합니다.', type: 'consumable' },
+    gold_booster:    { icon: '💰', name: '골드 부스터',        rarity: 'rare',      desc: '10초 동안 골드 획득량 2배.', type: 'consumable' },
+    emp_grenade:     { icon: '💥', name: 'EMP 수류탄',         rarity: 'rare',      desc: '화면 내 모든 적을 0.5초 스턴.', type: 'consumable' },
+    // 재료 — 기본
+    scrap_metal:        { icon: '🪛', name: '고철 조각',       rarity: 'common',    desc: '가장 흔한 기초 재료. 조합 재료로 사용됩니다.', type: 'material' },
+    crystal_shard:      { icon: '💎', name: '크리스탈 파편',   rarity: 'uncommon',  desc: '중급 조합의 핵심 재료입니다.', type: 'material' },
+    void_essence:       { icon: '🌀', name: '공허 정수',       rarity: 'epic',      desc: '전설급 조합 필수 재료입니다.', type: 'material' },
+    // 재료 — 중간 (조합으로만 생성)
+    refined_alloy:      { icon: '⚙️', name: '정제 합금',       rarity: 'uncommon',  desc: '고철 조각을 정제한 합금. 고급 제작 재료.', type: 'material' },
+    resonance_crystal:  { icon: '🔮', name: '공명 결정',       rarity: 'rare',      desc: '크리스탈 파편을 결정화한 희귀 재료.', type: 'material' },
+    void_fragment:      { icon: '✨', name: '공허 파편',       rarity: 'epic',      desc: '공허 정수를 응축한 최상급 조합 재료.', type: 'material' },
+    // 상자 (수집 → 인벤토리 → 개봉)
+    loot_box_common:    { icon: '📦', name: '일반 상자',   rarity: 'common',    desc: '개봉하면 Gold·XP·재료를 획득합니다. [인벤토리에서 개봉]', type: 'loot_box' },
+    loot_box_uncommon:  { icon: '💚', name: '고급 상자',   rarity: 'uncommon',  desc: '개봉하면 Gold·XP·재료를 획득합니다. [인벤토리에서 개봉]', type: 'loot_box' },
+    loot_box_rare:      { icon: '💙', name: '희귀 상자',   rarity: 'rare',      desc: '개봉하면 Gold·XP·재료를 획득합니다. [인벤토리에서 개봉]', type: 'loot_box' },
+    loot_box_epic:      { icon: '💜', name: '영웅 상자',   rarity: 'epic',      desc: '개봉하면 Gold·XP·재료를 획득합니다. [인벤토리에서 개봉]', type: 'loot_box' },
+    loot_box_legendary: { icon: '⭐', name: '전설 상자',   rarity: 'legendary', desc: '개봉하면 Gold·XP·재료를 획득합니다. [인벤토리에서 개봉]', type: 'loot_box' },
+    // 장비
+    turret_chip:     { icon: '🔩', name: '터렛 칩',            rarity: 'uncommon',  desc: '장착 시 사거리 +10%.', type: 'equipment' },
+    phase_lens:      { icon: '🔭', name: '위상 렌즈',          rarity: 'rare',      desc: '장착 시 크리티컬 확률 +8%.', type: 'equipment' },
+    quantum_module:  { icon: '🧬', name: '퀀텀 모듈',          rarity: 'epic',      desc: '장착 시 공격속도 +20%, 데미지 +15%.', type: 'equipment' },
+    stellar_core:    { icon: '⭐', name: '항성 코어',          rarity: 'legendary', desc: '모든 스탯 +25%. 타워에 하나만 장착 가능.', type: 'equipment' },
+};
+
+const RARITY_COLORS = {
+    common: '#aaa',
+    uncommon: '#00dc50',
+    rare: '#3c82ff',
+    epic: '#b43cff',
+    legendary: '#ffa500',
+};
+
+// 저장된 인벤 불러오기 (슬롯 배열 — null 은 빈 슬롯)
+let gameInventoryData = JSON.parse(localStorage.getItem(GAME_INV_STORAGE_KEY)) || Array(GAME_INV_DEFAULT_SLOTS).fill(null);
+// 슬롯 수가 부족하면 늘리기 (세이브 이전 버전 호환)
+if (gameInventoryData.length < GAME_INV_DEFAULT_SLOTS) {
+    gameInventoryData = gameInventoryData.concat(Array(GAME_INV_DEFAULT_SLOTS - gameInventoryData.length).fill(null));
+}
+let gameInvSelectedSlot = -1; // 현재 선택된 슬롯 인덱스
+let gameInvOpen = false;
+
+function saveGameInventory() {
+    localStorage.setItem(GAME_INV_STORAGE_KEY, JSON.stringify(gameInventoryData));
+}
+
+/**
+ * 인벤토리에 아이템 추가. qty 기본값 1.
+ * 같은 타입의 스택 가능한 아이템(consumable/material)이 있으면 수량 합산.
+ * 빈 슬롯이 없으면 false 반환.
+ */
+function addGameInventoryItem(itemId, qty = 1) {
+    const def = GAME_ITEM_DEFS[itemId];
+    if (!def) return false;
+    const stackable = def.type === 'consumable' || def.type === 'material' || def.type === 'loot_box';
+    if (stackable) {
+        const existing = gameInventoryData.findIndex(s => s && s.id === itemId);
+        if (existing !== -1) {
+            gameInventoryData[existing].qty = (gameInventoryData[existing].qty || 1) + qty;
+            saveGameInventory();
+            renderGameInventory();
+            return true;
+        }
+    }
+    const empty = gameInventoryData.findIndex(s => s === null);
+    if (empty === -1) return false; // full
+    gameInventoryData[empty] = { id: itemId, qty };
+    saveGameInventory();
+    renderGameInventory();
+    return true;
+}
+
+function removeGameInventoryItem(slotIndex, qty = 1) {
+    const slot = gameInventoryData[slotIndex];
+    if (!slot) return;
+    slot.qty = (slot.qty || 1) - qty;
+    if (slot.qty <= 0) gameInventoryData[slotIndex] = null;
+    saveGameInventory();
+    renderGameInventory();
+}
+
+function renderGameInventory() {
+    const grid = document.getElementById('game-inv-grid');
+    const countEl = document.getElementById('game-inv-slots-count');
+    if (!grid) return;
+
+    const usedSlots = gameInventoryData.filter(s => s !== null).length;
+    const totalSlots = gameInventoryData.length;
+    if (countEl) countEl.textContent = `${usedSlots} / ${totalSlots}`;
+
+    grid.innerHTML = '';
+    gameInventoryData.forEach((slot, i) => {
+        const el = document.createElement('div');
+        el.className = 'game-inv-slot';
+        el.dataset.index = i;
+
+        if (!slot) {
+            el.classList.add('empty');
+            el.innerHTML = '';
+        } else {
+            const def = GAME_ITEM_DEFS[slot.id] || { icon: '❓', name: slot.id, rarity: 'common', desc: '' };
+            el.classList.add(`rarity-${def.rarity}`);
+            if (i === gameInvSelectedSlot) el.classList.add('selected');
+            const qtyTag = (slot.qty > 1) ? `<span class="slot-qty">x${slot.qty}</span>` : '';
+            if (def.type === 'loot_box') {
+                // CSS 변수 대신 인라인 SVG 박스 아이콘 (등급 색상 적용)
+                const rarityKey = slot.id.replace('loot_box_', '');
+                const rc = LOOT_BOX_RARITIES[rarityKey] || {};
+                const c = rc.color || '#888888';
+                const r = rc.rim   || c;
+                el.innerHTML = `<span class="slot-icon">
+                    <svg class="slot-box-svg" viewBox="0 0 28 28" xmlns="http://www.w3.org/2000/svg">
+                      <rect x="1" y="3" width="26" height="9" rx="2" fill="${c}28" stroke="${c}" stroke-width="1.5"/>
+                      <rect x="10" y="3" width="8" height="9" fill="${r}55" rx="1"/>
+                      <rect x="2" y="12" width="24" height="13" rx="2" fill="${c}1e" stroke="${c}" stroke-width="1.5"/>
+                      <rect x="10" y="12" width="8" height="13" fill="${r}40"/>
+                      <rect x="5" y="15" width="7" height="3" rx="1" fill="${c}55"/>
+                    </svg></span>${qtyTag}`;
+            } else {
+                el.innerHTML = `<span class="slot-icon">${def.icon}</span>${qtyTag}`;
+            }
+        }
+
+        el.addEventListener('click', () => onGameInvSlotClick(i));
+        grid.appendChild(el);
+    });
+}
+
+function onGameInvSlotClick(index) {
+    const slot = gameInventoryData[index];
+    const tooltip = document.getElementById('game-inv-tooltip');
+    const footer = document.getElementById('game-inv-footer-hint');
+
+    if (!slot) {
+        gameInvSelectedSlot = -1;
+        if (tooltip) tooltip.classList.add('hidden');
+        if (footer) footer.textContent = '슬롯을 클릭하면 아이템 정보가 표시됩니다';
+        renderGameInventory();
+        return;
+    }
+
+    if (gameInvSelectedSlot === index) {
+        // 두 번 클릭 — 선택 해제
+        gameInvSelectedSlot = -1;
+        if (tooltip) tooltip.classList.add('hidden');
+        if (footer) footer.textContent = '슬롯을 클릭하면 아이템 정보가 표시됩니다';
+    } else {
+        gameInvSelectedSlot = index;
+        const def = GAME_ITEM_DEFS[slot.id] || { icon: '❓', name: slot.id, rarity: 'common', desc: '알 수 없는 아이템' };
+        const rarityLabel = { common: 'COMMON', uncommon: 'UNCOMMON', rare: 'RARE', epic: 'EPIC', legendary: 'LEGENDARY' }[def.rarity] || '';
+        const rarityColor = RARITY_COLORS[def.rarity] || '#aaa';
+        if (tooltip) {
+            tooltip.classList.remove('hidden');
+            const isBox = def.type === 'loot_box';
+            tooltip.innerHTML = `<div class="tip-name">${def.icon} ${def.name}</div><div class="tip-rarity" style="color:${rarityColor}">${rarityLabel}</div><div class="tip-desc">${def.desc}</div>${isBox ? `<button class="tip-open-btn" data-slot="${index}">🎁 개봉하기</button>` : ''}`;
+            if (isBox) {
+                tooltip.querySelector('.tip-open-btn')?.addEventListener('click', () => openLootBoxFromInventory(index));
+            }
+        }
+        if (footer) footer.textContent = `수량: ${slot.qty || 1}`;
+    }
+    renderGameInventory();
+}
+
+function toggleGameInventory() {
+    gameInvOpen = !gameInvOpen;
+    const panel = document.getElementById('game-inventory-panel');
+    if (panel) panel.classList.toggle('open', gameInvOpen);
+    document.body.classList.toggle('game-inv-open', gameInvOpen);
+    if (gameInvOpen) {
+        if (currentInvTab === 'crafting') {
+            const activeCat = document.querySelector('.craft-cat-btn.active')?.dataset.cat || 'all';
+            renderCraftingPanel(activeCat);
+        } else {
+            renderGameInventory();
+        }
+    }
+}
+
+function closeGameInventory() {
+    gameInvOpen = false;
+    const panel = document.getElementById('game-inventory-panel');
+    if (panel) panel.classList.remove('open');
+    document.body.classList.remove('game-inv-open');
+}
+
+/** 인벤토리 슬롯의 상자를 개봉해 보상 지급 */
+function openLootBoxFromInventory(slotIndex) {
+    const slot = gameInventoryData[slotIndex];
+    if (!slot || !slot.id.startsWith('loot_box_')) return;
+
+    const rarityKey = slot.id.replace('loot_box_', '');
+    const cfg = LOOT_BOX_RARITIES[rarityKey];
+    if (!cfg) return;
+
+    // 상자 1개 소비
+    slot.qty = (slot.qty || 1) - 1;
+    if (slot.qty <= 0) gameInventoryData[slotIndex] = null;
+    saveGameInventory();
+
+    // 보상 계산
+    const gold = cfg.goldMin + Math.floor(Math.random() * (cfg.goldMax - cfg.goldMin + 1));
+    const xp   = cfg.xpMin  + Math.floor(Math.random() * (cfg.xpMax  - cfg.xpMin  + 1));
+
+    // 보상 지급
+    playerGold += gold;
+    updateGoldHUD();
+    playerXP += xp;
+    checkLevelUp();
+
+    // 재료 드랍
+    const matDrops = LOOT_BOX_MATERIAL_DROPS[rarityKey] || [];
+    const matGained = [];
+    for (const drop of matDrops) {
+        if (Math.random() < drop.chance) {
+            const qty = drop.qty[0] + Math.floor(Math.random() * (drop.qty[1] - drop.qty[0] + 1));
+            if (addGameInventoryItem(drop.id, qty)) {
+                const mDef = GAME_ITEM_DEFS[drop.id];
+                matGained.push(`${mDef ? mDef.icon : ''}×${qty}`);
+            }
+        }
+    }
+
+    saveProgress();
+    updateHUD();
+
+    // 파티클 이펙트 (게임 중일 때만)
+    if (typeof tower !== 'undefined' && gameState === 'playing') {
+        const col = cfg.color;
+        for (let p = 0; p < 20; p++) {
+            const a = Math.random() * Math.PI * 2;
+            const s = 100 + Math.random() * 200;
+            particles.push({ x: tower.x, y: tower.y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life: 0.8, size: 3 + Math.random() * 5, color: col, type: 'sparkle' });
+        }
+        particles.push({ x: tower.x, y: tower.y, vx: 0, vy: 0, life: 0.4, size: 60, color: col, type: 'flash' });
+        particles.push({ x: tower.x, y: tower.y - 15, vx: 0, vy: -80, life: 1.5, size: 15, color: cfg.glow, type: 'goldtext', text: `+${gold}G  +${xp}XP` });
+        if (matGained.length) {
+            particles.push({ x: tower.x, y: tower.y - 38, vx: 0, vy: -50, life: 1.3, size: 12, color: '#aaffcc', type: 'goldtext', text: matGained.join('  ') });
+        }
+    }
+
+    if (currentMode === 'observatory') {
+        addObservatoryLog(`📦 [${cfg.label}] 개봉: +${gold}G +${xp}XP${matGained.length ? ' | ' + matGained.join(' ') : ''}`);
+    }
+
+    // 툴팁·푸터 초기화 후 인벤 재렌더
+    gameInvSelectedSlot = -1;
+    const tooltip = document.getElementById('game-inv-tooltip');
+    const footer  = document.getElementById('game-inv-footer-hint');
+    if (tooltip) tooltip.classList.add('hidden');
+    if (footer)  footer.textContent = '슬롯을 클릭하면 아이템 정보가 표시됩니다';
+    renderGameInventory();
+
+    // ── 개봉 애니메이션 오버레이 ──
+    showBoxOpenAnimation(cfg, gold, xp, matGained);
+}
+
+/**
+ * 상자 개봉 2단계 애니메이션
+ *   Phase 1 (0~0.95s): CSS 상자 흔들기 → 뚜껑 날아가기 + 스파크
+ *   Phase 2 (0.95s~):  보상 카드 (등급, 골드 카운트업, XP, 재료)
+ */
+function showBoxOpenAnimation(cfg, gold, xp, matGained) {
+    const overlay  = document.getElementById('box-open-overlay');
+    if (!overlay) return;
+
+    const bg       = document.getElementById('box-open-overlay-bg');
+    const stage    = document.getElementById('box-anim-stage');
+    const animWrap = document.getElementById('box-anim-wrap');
+    const lidEl    = document.getElementById('box-lid-el');
+    const bodyEl   = document.getElementById('box-body-el');
+    const sparksEl = document.getElementById('box-sparks');
+    const card     = document.getElementById('box-open-card');
+    const badge    = document.getElementById('box-open-rarity-badge');
+    const goldNum  = document.getElementById('box-open-gold-num');
+    const xpLine   = document.getElementById('box-open-xp-line');
+    const matsLine = document.getElementById('box-open-mats-line');
+
+    const col  = cfg.color || '#aaaaaa';
+    const glow = cfg.glow  || col;
+    const rim  = cfg.rim   || col;
+
+    // ── CSS 변수 주입 (상자 색상) ────────────────────────────
+    const vars = {
+        '--box-color-bg': `${col}22`,
+        '--box-rim':      rim,
+        '--box-glow':     glow,
+        '--box-glow-dim': `${glow}30`,
+        '--box-ribbon':   `${rim}44`,
+    };
+    Object.entries(vars).forEach(([k, v]) => overlay.style.setProperty(k, v));
+
+    // ── 배경 ────────────────────────────────────────────────
+    bg.style.background = `radial-gradient(ellipse at center, ${col}3a 0%, rgba(2,4,14,0.96) 70%)`;
+
+    // ── 보상 카드 내용 세팅 (Phase 2용) ─────────────────────
+    badge.textContent  = cfg.label || 'BOX';
+    badge.style.color  = col;
+    card.style.boxShadow = `0 0 30px ${glow}99, 0 0 8px ${glow}44`;
+    goldNum.textContent  = '+0G';
+    xpLine.textContent   = `+${xp.toLocaleString()} XP`;
+    matsLine.textContent = matGained.length ? matGained.join('   ') : '';
+    matsLine.style.display = matGained.length ? '' : 'none';
+
+    // ── 초기 상태 설정 ───────────────────────────────────────
+    card.style.display       = 'none';
+    stage.style.display      = 'flex';
+    stage.style.opacity      = '1';
+    stage.style.transform    = '';
+    stage.style.animation    = '';
+    lidEl.style.opacity      = '1';
+    lidEl.style.animation    = '';
+    bodyEl.style.animation   = '';
+    sparksEl.innerHTML       = '';
+
+    // 이미 열려 있던 경우 closing 클래스 제거
+    overlay.classList.remove('hidden', 'closing');
+    overlay.style.animation = '';
+
+    // ── 탭 닫기 / 자동닫기 등록 (Phase 2 진입 후 설정) ──────
+    let autoCloseTimer = null;
+    const onTap = () => {
+        clearTimeout(autoCloseTimer);
+        overlay.removeEventListener('click', onTap);
+        closeBoxOpenOverlay(overlay);
+    };
+
+    // ── Phase 1-A: 상자 흔들기 (0ms~450ms) ─────────────────
+    animWrap.style.animation = 'none';
+    void animWrap.offsetWidth;
+    animWrap.style.animation = 'boxShake 0.45s ease-in-out';
+
+    // ── Phase 1-B: 뚜껑 날아가기 + 스파크 (450ms) ───────────
+    setTimeout(() => {
+        // 뚜껑 날아가기
+        lidEl.style.animation = 'lidFlyOff 0.5s cubic-bezier(0.22, 0.61, 0.36, 1) forwards';
+
+        // 본체 내부 글로우
+        bodyEl.style.animation = 'bodyOpenGlow 0.45s 0.08s ease forwards';
+
+        // 스파크 8방향 생성
+        const sparkDirs = [
+            [-38,-68],[  0,-76],[ 38,-68],[ 62,-22],
+            [ 56, 26],[  0, 34],[-56, 26],[-62,-22],
+        ];
+        sparkDirs.forEach(([sx, sy], i) => {
+            const s = document.createElement('div');
+            s.className = 'box-spark';
+            s.style.setProperty('--sx', `${sx}px`);
+            s.style.setProperty('--sy', `${sy}px`);
+            s.style.animationDelay = `${i * 22}ms`;
+            const sz = 5 + Math.random() * 5;
+            s.style.width  = `${sz}px`;
+            s.style.height = `${sz}px`;
+            sparksEl.appendChild(s);
+        });
+    }, 450);
+
+    // ── Phase 2: 보상 카드 (950ms) ──────────────────────────
+    setTimeout(() => {
+        // 스테이지 페이드아웃
+        stage.style.animation = 'stageFadeOut 0.2s ease forwards';
+        setTimeout(() => {
+            stage.style.display = 'none';
+
+            // 카드 요소 애니메이션 리셋 (연속 개봉 시 재생을 위해)
+            const reAnim = (el) => { el.style.animation = 'none'; void el.offsetWidth; el.style.animation = ''; };
+            [card, badge, goldNum, xpLine, matsLine].forEach(reAnim);
+
+            card.style.display = 'flex';
+
+            // 골드 카운트업 (goldNumPop 0.28s 이후 시작, 700ms 동안)
+            const dur = 700;
+            const t0  = performance.now();
+            const tick = (now) => {
+                const p = Math.min((now - t0) / dur, 1);
+                const eased = 1 - (1 - p) * (1 - p); // ease-out quad
+                goldNum.textContent = `+${Math.floor(eased * gold).toLocaleString()}G`;
+                if (p < 1) requestAnimationFrame(tick);
+                else       goldNum.textContent = `+${gold.toLocaleString()}G`;
+            };
+            setTimeout(() => requestAnimationFrame(tick), 280);
+
+            // 자동 닫기 2.8s
+            autoCloseTimer = setTimeout(() => {
+                overlay.removeEventListener('click', onTap);
+                closeBoxOpenOverlay(overlay);
+            }, 2800);
+            overlay.addEventListener('click', onTap);
+        }, 200);
+    }, 950);
+}
+
+function closeBoxOpenOverlay(overlay) {
+    if (!overlay || overlay.classList.contains('hidden')) return;
+    overlay.classList.add('closing');
+    overlay.addEventListener('animationend', () => {
+        overlay.classList.add('hidden');
+        overlay.classList.remove('closing');
+    }, { once: true });
+}
+
+// 버튼 이벤트 연결 (DOM ready 후)
+document.addEventListener('DOMContentLoaded', () => {
+    const btnInv = document.getElementById('btn-game-inventory');
+    if (btnInv) btnInv.addEventListener('click', toggleGameInventory);
+
+    const btnClose = document.getElementById('btn-game-inv-close');
+    if (btnClose) btnClose.addEventListener('click', closeGameInventory);
+
+    // 테스트용: 시작 아이템 없으면 샘플 지급
+    if (gameInventoryData.every(s => s === null)) {
+        addGameInventoryItem('repair_kit', 3);
+        addGameInventoryItem('scrap_metal', 5);
+        addGameInventoryItem('energy_core', 1);
+        addGameInventoryItem('shield_frag', 1);
+    }
+    renderGameInventory();
+
+    // 조합 탭 버튼
+    document.getElementById('tab-inventory')?.addEventListener('click', () => switchInvTab('inventory'));
+    document.getElementById('tab-crafting')?.addEventListener('click', () => switchInvTab('crafting'));
+
+    // 카테고리 필터 버튼
+    document.querySelectorAll('.craft-cat-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+            document.querySelectorAll('.craft-cat-btn').forEach(b => b.classList.remove('active'));
+            btn.classList.add('active');
+            renderCraftingPanel(btn.dataset.cat);
+        });
+    });
+});
+
+// ============================================================
+//  조합 시스템 (Crafting System)
+// ============================================================
+
+// ── 드랍 박스 등급별 재료 추가 드랍 테이블 ──────────────────────────
+const LOOT_BOX_MATERIAL_DROPS = {
+    common:    [ { id: 'scrap_metal',      qty: [1, 2], chance: 0.50 } ],
+    uncommon:  [ { id: 'scrap_metal',      qty: [2, 4], chance: 0.35 },
+                 { id: 'crystal_shard',    qty: [1, 1], chance: 0.25 } ],
+    rare:      [ { id: 'crystal_shard',    qty: [1, 3], chance: 0.55 },
+                 { id: 'refined_alloy',    qty: [1, 1], chance: 0.20 } ],
+    epic:      [ { id: 'crystal_shard',    qty: [2, 4], chance: 0.60 },
+                 { id: 'void_essence',     qty: [1, 1], chance: 0.65 } ],
+    legendary: [ { id: 'void_essence',     qty: [2, 3], chance: 1.00 },
+                 { id: 'resonance_crystal',qty: [1, 1], chance: 0.60 } ],
+};
+
+// ── 레시피 전체 정의 ─────────────────────────────────────────────────
+const CRAFT_RECIPES = [
+    // 중간 재료 제작
+    { id: 'r_refined_alloy',      category: 'material',   result: { id: 'refined_alloy',      qty: 1 },
+      materials: [{ id: 'scrap_metal',        qty: 5  }],                                                         goldCost: 20   },
+    { id: 'r_resonance_crystal',  category: 'material',   result: { id: 'resonance_crystal',  qty: 1 },
+      materials: [{ id: 'crystal_shard',      qty: 4  }],                                                         goldCost: 50   },
+    { id: 'r_void_fragment',      category: 'material',   result: { id: 'void_fragment',       qty: 1 },
+      materials: [{ id: 'void_essence',       qty: 2  }, { id: 'resonance_crystal', qty: 1 }],                   goldCost: 120  },
+    // 소모품 제작
+    { id: 'r_repair_kit',         category: 'consumable', result: { id: 'repair_kit',          qty: 2 },
+      materials: [{ id: 'scrap_metal',        qty: 3  }],                                                         goldCost: 10   },
+    { id: 'r_energy_core',        category: 'consumable', result: { id: 'energy_core',         qty: 1 },
+      materials: [{ id: 'refined_alloy',      qty: 1  }, { id: 'crystal_shard',    qty: 1 }],                    goldCost: 30   },
+    { id: 'r_shield_frag',        category: 'consumable', result: { id: 'shield_frag',         qty: 1 },
+      materials: [{ id: 'crystal_shard',      qty: 3  }],                                                         goldCost: 25   },
+    { id: 'r_gold_booster',       category: 'consumable', result: { id: 'gold_booster',        qty: 1 },
+      materials: [{ id: 'resonance_crystal',  qty: 1  }, { id: 'scrap_metal',      qty: 5 }],                    goldCost: 80   },
+    { id: 'r_emp_grenade',        category: 'consumable', result: { id: 'emp_grenade',         qty: 1 },
+      materials: [{ id: 'void_essence',       qty: 1  }, { id: 'refined_alloy',    qty: 2 }],                    goldCost: 150  },
+    // 장비 제작
+    { id: 'r_turret_chip',        category: 'equipment',  result: { id: 'turret_chip',         qty: 1 },
+      materials: [{ id: 'scrap_metal',        qty: 10 }, { id: 'refined_alloy',    qty: 2 }],                    goldCost: 80   },
+    { id: 'r_phase_lens',         category: 'equipment',  result: { id: 'phase_lens',          qty: 1 },
+      materials: [{ id: 'resonance_crystal',  qty: 2  }, { id: 'refined_alloy',    qty: 3 }],                    goldCost: 200  },
+    { id: 'r_quantum_module',     category: 'equipment',  result: { id: 'quantum_module',      qty: 1 },
+      materials: [{ id: 'resonance_crystal',  qty: 4  }, { id: 'void_essence',     qty: 2 }, { id: 'refined_alloy', qty: 2 }], goldCost: 500  },
+    { id: 'r_stellar_core',       category: 'equipment',  result: { id: 'stellar_core',        qty: 1 },
+      materials: [{ id: 'void_fragment',      qty: 3  }, { id: 'resonance_crystal',qty: 5 }, { id: 'void_essence',  qty: 5 }], goldCost: 1500 },
+];
+
+// ── 헬퍼 함수 ────────────────────────────────────────────────────────
+
+/** 인벤토리에서 특정 아이템 총 수량 반환 */
+function countInventoryItem(itemId) {
+    return gameInventoryData.reduce((sum, s) => s && s.id === itemId ? sum + (s.qty || 1) : sum, 0);
+}
+
+/** 인벤토리에서 수량만큼 소비 (수량 감소, 0이면 슬롯 null) */
+function consumeInventoryItem(itemId, qty) {
+    let remaining = qty;
+    for (let i = 0; i < gameInventoryData.length && remaining > 0; i++) {
+        const s = gameInventoryData[i];
+        if (!s || s.id !== itemId) continue;
+        const take = Math.min(s.qty || 1, remaining);
+        s.qty = (s.qty || 1) - take;
+        if (s.qty <= 0) gameInventoryData[i] = null;
+        remaining -= take;
+    }
+    saveGameInventory();
+}
+
+/** 인벤토리에 빈 슬롯 수 반환 */
+function freeInventorySlots() {
+    return gameInventoryData.filter(s => s === null).length;
+}
+
+/**
+ * 레시피 제작 가능 여부 확인
+ * @returns {{ ok: boolean, reason: string }}
+ */
+function canCraft(recipe) {
+    if (playerGold < recipe.goldCost)
+        return { ok: false, reason: 'gold' };
+    for (const mat of recipe.materials) {
+        if (countInventoryItem(mat.id) < mat.qty)
+            return { ok: false, reason: 'material', lacking: mat.id };
+    }
+    // 결과물이 스택 가능하면 슬롯 불필요, 아니면 빈 슬롯 필요
+    const def = GAME_ITEM_DEFS[recipe.result.id];
+    const stackable = def && (def.type === 'consumable' || def.type === 'material');
+    const alreadyHas = stackable && gameInventoryData.some(s => s && s.id === recipe.result.id);
+    if (!alreadyHas && freeInventorySlots() < 1)
+        return { ok: false, reason: 'full' };
+    return { ok: true, reason: '' };
+}
+
+/**
+ * 실제 제작 실행
+ * @returns {boolean} 성공 여부
+ */
+function executeCraft(recipe) {
+    const check = canCraft(recipe);
+    if (!check.ok) return false;
+
+    // 재료 소비
+    for (const mat of recipe.materials) consumeInventoryItem(mat.id, mat.qty);
+    playerGold -= recipe.goldCost;
+    updateGoldHUD();
+
+    // 결과물 지급
+    addGameInventoryItem(recipe.result.id, recipe.result.qty);
+    saveProgress();
+    return true;
+}
+
+// ── 탭 전환 ─────────────────────────────────────────────────────────
+let currentInvTab = 'inventory';
+
+function switchInvTab(tab) {
+    currentInvTab = tab;
+    const invContent   = document.getElementById('game-inv-content-inv');
+    const craftContent = document.getElementById('game-inv-content-craft');
+    const tabInv       = document.getElementById('tab-inventory');
+    const tabCraft     = document.getElementById('tab-crafting');
+
+    if (tab === 'inventory') {
+        if (invContent)   invContent.style.display   = 'flex';
+        if (craftContent) craftContent.style.display = 'none';
+        tabInv?.classList.add('active');
+        tabCraft?.classList.remove('active');
+        renderGameInventory();
+    } else {
+        if (invContent)   invContent.style.display   = 'none';
+        if (craftContent) craftContent.style.display = 'flex';
+        tabInv?.classList.remove('active');
+        tabCraft?.classList.add('active');
+        const activeCat = document.querySelector('.craft-cat-btn.active')?.dataset.cat || 'all';
+        renderCraftingPanel(activeCat);
+    }
+}
+
+// ── 조합 패널 렌더 ───────────────────────────────────────────────────
+function renderCraftingPanel(category = 'all') {
+    const list = document.getElementById('craft-recipe-list');
+    if (!list) return;
+
+    const recipes = category === 'all'
+        ? CRAFT_RECIPES
+        : CRAFT_RECIPES.filter(r => r.category === category);
+
+    list.innerHTML = '';
+
+    recipes.forEach(recipe => {
+        const resultDef = GAME_ITEM_DEFS[recipe.result.id] || { icon: '❓', name: recipe.result.id, rarity: 'common' };
+        const { ok, reason } = canCraft(recipe);
+        const rarityColor = RARITY_COLORS[resultDef.rarity] || '#aaa';
+
+        const card = document.createElement('div');
+        card.className = `craft-card${ok ? ' craftable' : ''}`;
+
+        // 재료 행 HTML
+        const matsHtml = recipe.materials.map(mat => {
+            const mDef = GAME_ITEM_DEFS[mat.id] || { icon: '❓', name: mat.id };
+            const have = countInventoryItem(mat.id);
+            const enough = have >= mat.qty;
+            return `<span class="craft-mat${enough ? '' : ' lacking'}" title="${mDef.name}">
+                        ${mDef.icon}<span class="craft-mat-qty">${have}/${mat.qty}</span>
+                    </span>`;
+        }).join('');
+
+        // 버튼 상태
+        let btnLabel = '제작하기';
+        let btnClass = 'craft-btn-ok';
+        if (!ok) {
+            if (reason === 'gold')     { btnLabel = '골드 부족';  btnClass = 'craft-btn-no'; }
+            if (reason === 'material') { btnLabel = '재료 부족';  btnClass = 'craft-btn-no'; }
+            if (reason === 'full')     { btnLabel = '인벤 가득';  btnClass = 'craft-btn-warn'; }
+        }
+
+        card.innerHTML = `
+            <div class="craft-card-top">
+                <span class="craft-result-icon">${resultDef.icon}</span>
+                <div class="craft-card-info">
+                    <span class="craft-result-name" style="color:${rarityColor}">${resultDef.name}
+                        ${recipe.result.qty > 1 ? `<span class="craft-result-qty">×${recipe.result.qty}</span>` : ''}
+                    </span>
+                    <div class="craft-mats-row">${matsHtml}</div>
+                </div>
+                <span class="craft-gold-cost">💰${recipe.goldCost}G</span>
+            </div>
+            <button class="craft-btn ${btnClass}" data-recipe="${recipe.id}" ${ok ? '' : 'disabled'}>${btnLabel}</button>
+        `;
+        list.appendChild(card);
+    });
+
+    // 제작 버튼 이벤트
+    list.querySelectorAll('.craft-btn[data-recipe]').forEach(btn => {
+        btn.addEventListener('click', () => {
+            const recipe = CRAFT_RECIPES.find(r => r.id === btn.dataset.recipe);
+            if (!recipe) return;
+            const success = executeCraft(recipe);
+            if (success) {
+                playCraftSuccessEffect(recipe);
+            }
+            // 패널 갱신
+            const activeCat = document.querySelector('.craft-cat-btn.active')?.dataset.cat || 'all';
+            renderCraftingPanel(activeCat);
+        });
+    });
+}
+
+/** 제작 성공 시 파티클 + 플로팅 텍스트 */
+function playCraftSuccessEffect(recipe) {
+    if (typeof tower === 'undefined') return;
+    const def = GAME_ITEM_DEFS[recipe.result.id] || {};
+    const col = RARITY_COLORS[def.rarity] || '#00ffff';
+    for (let p = 0; p < 14; p++) {
+        const a = Math.random() * Math.PI * 2;
+        const s = 80 + Math.random() * 160;
+        particles.push({ x: tower.x, y: tower.y, vx: Math.cos(a) * s, vy: Math.sin(a) * s,
+            life: 0.7, size: 3 + Math.random() * 4, color: col, type: 'sparkle' });
+    }
+    particles.push({ x: tower.x, y: tower.y - 20, vx: 0, vy: -70, life: 1.5,
+        size: 14, color: col, type: 'goldtext', text: `${def.icon || '✦'} ${def.name} 제작 완료!` });
+}
+
 let playerLevel = parseInt(localStorage.getItem('nodebuster_level')) || 1;
 let playerXP = parseInt(localStorage.getItem('nodebuster_xp')) || 0;
 let spentSP = parseInt(localStorage.getItem('nodebuster_spentSP')) || 0;
@@ -19,19 +756,11 @@ let isResetting = false; // Flag to prevent saving during hard reset
 
 // --- Unlock & Achievement System Globals ---
 let unlockedItems = JSON.parse(localStorage.getItem('nodebuster_unlocked')) || [];
-// Only the basic weapon (Charging Bow) is unlocked by default.
-// All other weapons must be purchased from the shop.
-if (!unlockedItems.includes('chargingBow')) {
-    unlockedItems.push('chargingBow');
-}
 localStorage.setItem('nodebuster_unlocked', JSON.stringify(unlockedItems));
 
 let maxWaveReached = parseInt(localStorage.getItem('nodebuster_max_wave')) || 0;
 let totalKills = parseInt(localStorage.getItem('nodebuster_total_kills')) || 0;
 
-// --- Boss System Globals ---
-let currentBoss = null;
-let isBossFight = false;
 
 // --- Monster Balance & Spawning Globals ---
 let goldenGoblinEligible = false;
@@ -154,16 +883,21 @@ const JEWEL_RARITIES = {
 // Weapon-specific nodes are loaded from 03_weapon_nodes.json at startup via loadWeaponNodes()
 let SKILL_TREE_DATA = {
     'global': [
-        { id: 'HPUp', x: 1500, y: 1350, icon: '❤', name: 'HEALTH BOOST', desc: '허용 최대 적(HP) 상한선을 증가시켜 더 오래 버틸 수 있게 됩니다. (최대 5레벨)', cost: 1, maxLevel: 5, req: 'Core' },
-        { id: 'BulletAP', x: 1650, y: 1200, icon: '⚔️', name: '공격력 강화', desc: '탄환의 기본 공격력이 증가합니다. 관통 능력이 없는 일반 탄환도 더 높은 체력(테두리)의 적을 일격에 파괴할 수 있게 됩니다. (최대 4레벨)', cost: 2, maxLevel: 4, req: 'Core' },
-        { id: 'WinCondReduction', x: 1350, y: 1350, icon: '🏆', name: '승리 조건 완화', desc: '웨이브 클리어에 필요한 적 처치 수를 줄여줍니다. (최대 5레벨)', cost: 2, maxLevel: 5, req: 'Core' },
-        { id: 'SpawnInterval', x: 1650, y: 1350, icon: '⏱️', name: '스폰 간격 조절', desc: '몬스터의 스폰 간격을 0.1초 단위로 늘려줍니다. (최대 20레벨)', cost: 2, maxLevel: 20, req: 'Core' },
-        { id: 'LuckyMining1', x: 1800, y: 1350, icon: '💰', name: '행운의 채굴 I', desc: '타격/처치 시 골드 +1개 추가 드롭 확률 +1% (최대 20레벨)', cost: 1, maxLevel: 20, req: 'Core' },
-        { id: 'LuckyMining2', x: 1950, y: 1350, icon: '🪙', name: '행운의 채굴 II', desc: '타격/처치 시 골드 +1개 추가 드롭 확률 +2% (최대 20레벨, 선행 10lv 필요)', cost: 2, maxLevel: 20, req: 'LuckyMining1', reqLevel: 10 },
-        { id: 'GoblinHunt', x: 2100, y: 1350, icon: '🕵️', name: '황금 고블린 추적', desc: '황금 고블린의 매 웨이브 출현 확률(레벨당 +3%)과 스폰율을 높여줍니다. (최대 10레벨, 선행 행운의 채굴 I 5lv 필요)', cost: 2, maxLevel: 10, req: 'LuckyMining1', reqLevel: 5 },
-        { id: 'TimePieceLuck', x: 2100, y: 1200, icon: '⏳', name: '시간 조각의 행운', desc: '일반 몬스터가 \'시간 조각(시계)\'을 떨어뜨릴 확률이 레벨당 1%씩 증가합니다. (최대 10레벨, 선행 황금 고블린 추적 3lv 필요)', cost: 2, maxLevel: 10, req: 'GoblinHunt', reqLevel: 3 },
-        { id: 'ScholarLuck1', x: 1800, y: 1200, icon: '✨', name: '학자의 행운 I', desc: '처치 시 경험치 조각 +1개 추가 드롭 확률 +1% (최대 20레벨)', cost: 1, maxLevel: 20, req: 'Core' },
-        { id: 'ScholarLuck2', x: 1950, y: 1200, icon: '🎓', name: '학자의 행운 II', desc: '처치 시 경험치 조각 +1개 추가 드롭 확률 +2% (최대 20레벨, 선행 10lv 필요)', cost: 2, maxLevel: 20, req: 'ScholarLuck1', reqLevel: 10 }
+        { id: 'TowerAtkUp',    x: 1500, y: 1350, icon: '🔥', name: '공격력 강화',
+          desc: '관측맵 타워 무기의 데미지가 레벨당 +10% 증가합니다.',
+          cost: 1, maxLevel: 10, req: 'Core', effect: { type: 'atkMult', value: 0.10 } },
+        { id: 'XpUp',          x: 1350, y: 1500, icon: '✨', name: '경험치 증폭',
+          desc: '관측맵 전투에서 획득하는 경험치가 레벨당 +10% 증가합니다.',
+          cost: 1, maxLevel: 10, req: 'Core', effect: { type: 'xpMult', value: 0.10 } },
+        { id: 'TowerRepairUp', x: 1500, y: 1650, icon: '🛠️', name: '수리 시간 단축',
+          desc: '체력 회복 속도(자가 수리)가 레벨당 +15% 증가합니다.',
+          cost: 1, maxLevel: 10, req: 'Core', effect: { type: 'regenMult', value: 0.15 } },
+        { id: 'EmergencyRepair', x: 1500, y: 1800, icon: '⚡', name: '긴급 수리 시스템',
+          desc: 'HP가 0이 되었을 때 게임오버 대신 자동 수리 모드로 전환됩니다.',
+          cost: 3, maxLevel: 1, req: 'TowerRepairUp', effect: { type: 'passive', value: 0 } },
+        { id: 'TowerAccUp',    x: 1650, y: 1500, icon: '🎯', name: '정확도 향상',
+          desc: '치명타 확률이 레벨당 +3% 증가합니다.',
+          cost: 1, maxLevel: 10, req: 'Core', effect: { type: 'critBonus', value: 0.03 } }
     ]
 };
 
@@ -356,12 +1090,48 @@ let equippedTowerItems = JSON.parse(localStorage.getItem('nodebuster_equipped_to
     processor: null
 };
 
+TOWER_ITEM_TEMPLATES.processor_repair = {
+    name: 'Rapid Repair Processor',
+    slot: 'processor',
+    baseStats: { repairTimeReduce: 0.18 }
+};
+
+TOWER_ITEM_TEMPLATES.processor_repair_matrix = {
+    name: 'Observatory Repair Matrix',
+    slot: 'processor',
+    baseStats: { repairTimeReduce: 0.3 }
+};
+
+TOWER_ITEM_TEMPLATES.chassis_phase_shield = {
+    name: 'Phase Shield Chassis',
+    slot: 'chassis',
+    baseStats: { shieldHpAdd: 45, shieldRegen: 4 }
+};
+
 // Initial Sample Items for New Players
 if (towerInventory.length === 0) {
     towerInventory.push(generateTowerItem('core_rebound', 'normal'));
     towerInventory.push(generateTowerItem('chassis_titan', 'normal'));
     towerInventory.push(generateTowerItem('processor_aim', 'normal'));
     localStorage.setItem('nodebuster_tower_inventory', JSON.stringify(towerInventory));
+}
+
+if (!localStorage.getItem('nodebuster_obs_repair_item_granted')) {
+    towerInventory.push(generateTowerItem('processor_repair', 'normal'));
+    localStorage.setItem('nodebuster_tower_inventory', JSON.stringify(towerInventory));
+    localStorage.setItem('nodebuster_obs_repair_item_granted', '1');
+}
+
+if (!localStorage.getItem('nodebuster_obs_repair_matrix_granted')) {
+    towerInventory.push(generateTowerItem('processor_repair_matrix', 'rare'));
+    localStorage.setItem('nodebuster_tower_inventory', JSON.stringify(towerInventory));
+    localStorage.setItem('nodebuster_obs_repair_matrix_granted', '1');
+}
+
+if (!localStorage.getItem('nodebuster_obs_shield_item_granted')) {
+    towerInventory.push(generateTowerItem('chassis_phase_shield', 'rare'));
+    localStorage.setItem('nodebuster_tower_inventory', JSON.stringify(towerInventory));
+    localStorage.setItem('nodebuster_obs_shield_item_granted', '1');
 }
 
 function generateTowerItem(templateId, gradeKey = 'normal') {
@@ -936,8 +1706,6 @@ class MapBoundary {
         cameraShakeTime = 2.0;
         cameraShakeIntensity = 25;
 
-        // Trigger global expansion
-        triggerMapExpansion();
     }
 
     draw(ctx) {
@@ -957,47 +1725,7 @@ class MapBoundary {
         const rh = virtualHeight;
         const offset = (Math.random() - 0.5) * this.shake;
 
-        // [ADVANCED] Distortion Rendering: Curve edges toward boss cores if in Phase 2
-        if (currentBoss && currentBoss.phase === 2 && currentBoss.state === 'pulsing') {
-            const cores = currentBoss.cores.map(c => {
-                const ang = c.angle + currentBoss.rotation;
-                return { x: tower.x + Math.cos(ang) * currentBoss.currentRadius, y: tower.y + Math.sin(ang) * currentBoss.currentRadius };
-            });
-
-            // Draw edges as multi-segment curves
-            const segments = 12;
-            const edges = [
-                { x1: -rw / 2, y1: -rh / 2, x2: rw / 2, y2: -rh / 2 }, // Top
-                { x1: rw / 2, y1: -rh / 2, x2: rw / 2, y2: rh / 2 },   // Right
-                { x1: rw / 2, y1: rh / 2, x2: -rw / 2, y2: rh / 2 },   // Bottom
-                { x1: -rw / 2, y1: rh / 2, x2: -rw / 2, y2: -rh / 2 }  // Left
-            ];
-
-            edges.forEach(e => {
-                ctx.beginPath();
-                ctx.moveTo(e.x1 + tower.x, e.y1 + tower.y);
-                for (let i = 1; i <= segments; i++) {
-                    const t = i / segments;
-                    let px = e.x1 + (e.x2 - e.x1) * t + tower.x;
-                    let py = e.y1 + (e.y2 - e.y1) * t + tower.y;
-
-                    // Pull toward nearest core
-                    cores.forEach(c => {
-                        const d = Math.hypot(px - c.x, py - c.y);
-                        if (d < 300) {
-                            const strength = (1 - d / 300) * 30;
-                            const ang = Math.atan2(c.y - py, c.x - px);
-                            px += Math.cos(ang) * strength;
-                            py += Math.sin(ang) * strength;
-                        }
-                    });
-                    ctx.lineTo(px, py);
-                }
-                ctx.stroke();
-            });
-        } else {
-            ctx.strokeRect(-rw / 2 + tower.x + offset, -rh / 2 + tower.y + offset, rw, rh);
-        }
+        ctx.strokeRect(-rw / 2 + tower.x + offset, -rh / 2 + tower.y + offset, rw, rh);
 
         // Draw Cracks
         ctx.setLineDash([]);
@@ -1024,21 +1752,6 @@ class MapBoundary {
     }
 }
 
-function triggerMapExpansion() {
-    currentBaseScale = Math.max(0.4, currentBaseScale - 0.15);
-    targetScale = currentBaseScale;
-
-    // Pulse expansion for cinematic effect
-    gameScale *= 0.95;
-
-    // Update virtual dimensions 
-    virtualWidth = Math.floor(baseWidth / targetScale);
-    virtualHeight = Math.floor(baseHeight / targetScale);
-
-    console.log(`[Map] Expanding battle zone: Scale ${targetScale.toFixed(2)}, Area ${virtualWidth}x${virtualHeight}`);
-    // Floating message
-    createMapMessage("SYSTEM EXPANDING...");
-}
 
 function createMapMessage(text) {
     const div = document.createElement('div');
@@ -1066,632 +1779,6 @@ style.textContent = `
 `;
 document.head.appendChild(style);
 
-// --- Wave 10 Boss: Octa-Core Logic ---
-class OctaCoreBoss {
-    constructor() {
-        this.type = 'octa_breach';
-        this.hp = 5;
-        this.maxHp = 5;
-        this.cores = [];
-        this.state = 'pulsing'; // 'pulsing', 'cooldown', 'expanding'
-        this.phase = 1;         // 1: Inside, 2: Outside
-        this.timer = 4.0;
-        this.targetIndex = -1;
-        this.currentRadius = 250;
-        this.targetRadius = 250;
-        this.rotation = 0; // New: Global rotation for cores
-        this.initCores();
-        this.isBreached = false;
-        this.sealNodes = []; // [NEW] North, South, East, West nodes
-        this.siegeWave = 0;
-
-        // Activate Map Boundary for shatter event
-        if (mapBoundary) {
-            mapBoundary.isActive = true;
-            mapBoundary.hp = mapBoundary.maxHp;
-            mapBoundary.opacity = 0;
-        }
-
-        // Show Boss HUD
-        const bossHud = document.getElementById('boss-hud');
-        if (bossHud) bossHud.classList.remove('hidden');
-        this.updateHpBar();
-    }
-
-    initCores() {
-        // [CRITICAL FIX] Protect special states from being reset by timer-cooldowns
-        if (this.state === 'boundary_siege') return;
-
-        this.cores = [];
-        const count = 8;
-        this.targetIndex = Math.floor(Math.random() * count);
-
-        for (let i = 0; i < count; i++) {
-            const angle = (i / count) * Math.PI * 2;
-            this.cores.push({
-                angle: angle,
-                radius: 40,
-                isTarget: (i === this.targetIndex),
-                pulse: 0,
-                hitFlash: 0,
-                jiggle: 0,
-                recoil: 0, // [NEW] Radial displacement for "Impact"
-                alive: true
-            });
-        }
-        this.state = 'pulsing';
-        this.timer = (this.phase === 1) ? 4.0 : 6.0; // Phase 2 gives more time but is further
-    }
-
-    update(dt) {
-        // [NEW] Glimpse effect logic for Siege state
-        if (this.state === 'boundary_siege') {
-            this.glimpseAlpha = 0.2 + Math.abs(Math.sin(performance.now() / 400)) * 0.4;
-            this.rotation += dt * 4.0; // Rapid spinning while far away
-        }
-
-        // Smoothly adjust radius if expanding
-        if (Math.abs(this.currentRadius - this.targetRadius) > 1) {
-            // [REFINED] Faster movement
-            const speedFact = (this.state === 'boundary_siege') ? 4 : 2;
-            this.currentRadius += (this.targetRadius - this.currentRadius) * dt * speedFact;
-        } else {
-            this.currentRadius = this.targetRadius;
-        }
-
-        // Phase 2: Slowly rotate the whole boss structure and Re-align
-        if (this.phase === 2) {
-            let rotSpeed = 0.8; // [REFINED] Faster rotation in Phase 2
-
-            // [NEW] Erratic rotation glitch in Phase 2
-            if (Math.random() < 0.05) rotSpeed *= (Math.random() > 0.5 ? 2.5 : -1);
-
-            if (this.hitStop > 0) {
-                this.hitStop -= dt;
-                rotSpeed = 0; // Hit-stop pause
-            }
-            this.rotation += dt * rotSpeed;
-
-            // [REFINED] Unstable "Breach" pulse
-            if (this.currentRadius >= this.targetRadius - 10) {
-                const unstable = Math.sin(performance.now() / 200) * 15;
-                const breath = Math.sin(performance.now() / 1500) * 40;
-                this.currentRadius = this.targetRadius + breath + unstable;
-            }
-        }
-
-        // Boss State Logic
-        if (this.state === 'pulsing') {
-            this.timer -= dt;
-            this.cores.forEach(c => {
-                c.pulse = Math.sin(performance.now() / 150) * 10;
-                if (c.hitFlash > 0) c.hitFlash -= dt * 6;
-                if (c.recoil > 0) c.recoil *= 0.85; // Snappy recoil decay
-            });
-
-            if (this.timer <= 0) {
-                this.timer = 0.8;
-                this.state = 'cooldown';
-                this.onFailure(false);
-            }
-        } else if (this.state === 'cooldown') {
-            this.timer -= dt;
-            this.cores.forEach(c => {
-                c.pulse *= 0.9;
-                if (c.hitFlash > 0) c.hitFlash -= dt * 6;
-                if (c.recoil > 0) c.recoil *= 0.85;
-            });
-
-            if (this.timer <= 0) {
-                this.initCores();
-            }
-        }
-    }
-
-    onHit(idx, x, y) {
-        if (this.state !== 'pulsing') return;
-        if (this.targetIndex === -1) return; // Target already hit this cycle, ignore lingering bullets
-
-        if (idx === this.targetIndex) {
-            this.targetIndex = -1; // Deactivate target to prevent multi-hits
-            this.hp = Math.max(0, this.hp - 1);
-            this.updateHpBar();
-            triggerCameraShake(400, 15);
-
-            let core = this.cores[idx];
-            if (core) {
-                core.hitFlash = 1.0;
-                core.recoil = 25; // [REFINED] Impact recoil instead of jitter
-            }
-
-            // Impact Shockwave
-            particles.push({
-                x: x, y: y, vx: 0, vy: 0,
-                life: 0.6, size: core ? core.radius * 1.5 : 50, color: '#0ff', type: 'shockwave'
-            });
-
-            // Correct Hit: Glow and Data Particles
-            // Correct Hit: Particle Cleanup
-            for (let i = 0; i < 6; i++) {
-                let ang = Math.random() * Math.PI * 2;
-                let spd = 200 + Math.random() * 300;
-                particles.push({
-                    x: x, y: y, vx: Math.cos(ang) * spd, vy: Math.sin(ang) * spd,
-                    life: 1.2, size: 5, color: '#0ff', type: 'sparkle'
-                });
-            }
-            createFloatingText(x, y, "CRITICAL HIT!", "#0ff");
-
-            if (this.hp <= 0) {
-                this.hp = 0; // Ensure no negative values
-                this.state = 'defeated';
-                isBossFight = false;
-                if (currentBoss === this) currentBoss = null;
-                this.onDefeat();
-            } else {
-                // Hit-stop: Pause rotation briefly on impact
-                this.hitStop = 0.15;
-                // HP 0이 아닌 이상 escape 없이 곧바로 cooldown → 다음 표적 제시
-                this.state = 'cooldown';
-                this.timer = 0.7;
-            }
-        } else if (this.state === 'boundary_siege') {
-            // [NEW] Handle hitting seal nodes
-            let hitNodeIdx = -1;
-            this.sealNodes.forEach((node, i) => {
-                if (node.active) {
-                    const d = Math.hypot(x - node.x, y - node.y);
-                    if (d < node.radius + 20) hitNodeIdx = i;
-                }
-            });
-
-            if (hitNodeIdx !== -1) {
-                const node = this.sealNodes[hitNodeIdx];
-                node.hp -= 1;
-                triggerCameraShake(200, 10);
-
-                // Node Impact Visual
-                for (let i = 0; i < 8; i++) {
-                    let ang = Math.random() * Math.PI * 2;
-                    particles.push({
-                        x: x, y: y, vx: Math.cos(ang) * 200, vy: Math.sin(ang) * 200,
-                        life: 0.8, size: 4, color: '#f00', type: 'sparkle'
-                    });
-                }
-
-                if (node.hp <= 0) {
-                    node.active = false;
-                    createFloatingText(node.x, node.y, "SEAL BROKEN", "#f00");
-                    triggerCameraShake(500, 20);
-
-                    // Check if all nodes are cleared
-                    if (this.sealNodes.every(n => !n.active)) {
-                        this.triggerPhase2();
-                    }
-                }
-            }
-        } else {
-            // WRONG CORE HIT
-            this.onFailure(true, idx, x, y);
-        }
-    }
-
-
-
-    triggerPhase2() {
-        // [Phase 3/4 Implementation]
-        console.warn("Phase 3/4 not yet active for stepwise testing.");
-    }
-
-    onFailure(showAnim = true, wrongIdx = -1, x = null, y = null) {
-        if (showAnim && wrongIdx !== -1) {
-            const hitX = x || (tower.x + Math.cos(this.cores[wrongIdx].angle) * this.currentRadius);
-            const hitY = y || (tower.y + Math.sin(this.cores[wrongIdx].angle) * this.currentRadius);
-
-            // Wrong Hit: Red Glitch and Data Particles
-            for (let i = 0; i < 12; i++) {
-                particles.push({
-                    x: hitX, y: hitY, vx: (Math.random() - 0.5) * 350, vy: (Math.random() - 0.5) * 350,
-                    life: 1.0, size: 6, color: '#f00', type: 'sparkle'
-                });
-            }
-            createFloatingText(hitX, hitY, "WRONG CORE!", "#f00");
-
-            // Spawn penalty monsters: Focus on 3 as requested
-            for (let i = 0; i < 3; i++) {
-                const angle = Math.random() * Math.PI * 2;
-                const spDist = 300 + Math.random() * 80;
-                spawnAnomalyEnemy('red_t1', tower.x + Math.cos(angle) * spDist, tower.y + Math.sin(angle) * spDist, angle, 100);
-            }
-
-            triggerCameraShake(300, 15);
-        }
-        this.state = 'cooldown';
-        this.timer = 2.0;
-        this.cores.forEach(c => { if (c.isTarget) c.pulse = 20; });
-    }
-
-    updateHpBar() {
-        if (typeof updateBossHUD === 'function') {
-            updateBossHUD(this.hp, this.maxHp);
-        }
-    }
-
-    createExplosion(x, y, color) {
-        for (let i = 0; i < 6; i++) {
-            particles.push({
-                x: x, y: y,
-                vx: (Math.random() - 0.5) * 400,
-                vy: (Math.random() - 0.5) * 400,
-                life: 0.8, size: 4, color: color, type: 'sparkle'
-            });
-        }
-    }
-
-    onDefeat() {
-        console.warn("[BOSS] DEFEATED: OctaCore Breach");
-
-        // --- 1. IMMEDIATE STATE CLEARING ---
-        isBossFight = false;
-        if (currentBoss === this) currentBoss = null;
-        gameState = 'bossTransition'; // Prevent wave clearing glitches
-        enemies.forEach(e => e.dead = true);
-
-        // --- 2. SAFE REWARD & HUD LOGIC ---
-        try {
-            hideBossHUD();
-            playerEternityShards = (typeof playerEternityShards !== 'undefined' ? playerEternityShards : 0) + 5;
-            updateHUD();
-
-            if (hudShards) {
-                hudShards.classList.remove('shard-pulse');
-                void hudShards.offsetWidth;
-                hudShards.classList.add('shard-pulse');
-            }
-        } catch (e) {
-            console.error("[BOSS] Error in rewards:", e);
-        }
-
-        // --- 3. GAME CLEAR (Wave 10 boss defeated) ---
-        setTimeout(() => {
-            console.log("[BOSS] OctaCore defeated — triggering game clear!");
-            showGameClear();
-        }, 2000);
-    }
-
-    draw(ctx) {
-        // [NEW] Render Seal Nodes if in Siege state
-        if (this.state === 'boundary_siege') {
-            this.sealNodes.forEach(node => {
-                if (!node.active) return;
-                ctx.save();
-                ctx.translate(node.x, node.y);
-
-                const pulse = Math.sin(performance.now() / 200) * 5;
-                const r = node.radius + pulse;
-
-                // Draw Seal Node (Red Hexagon Shield)
-                ctx.strokeStyle = '#f00';
-                ctx.lineWidth = 3;
-                ctx.fillStyle = 'rgba(255, 0, 0, 0.2)';
-                ctx.shadowBlur = 15;
-                ctx.shadowColor = '#f00';
-
-                ctx.beginPath();
-                for (let i = 0; i < 6; i++) {
-                    const a = (i * Math.PI) / 3;
-                    ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r);
-                }
-                ctx.closePath();
-                ctx.stroke();
-                ctx.fill();
-
-                // Direction label (N,S,E,W)
-                ctx.fillStyle = '#fff';
-                ctx.font = 'bold 14px Orbitron';
-                ctx.textAlign = 'center';
-                ctx.fillText(node.id, 0, 5);
-
-                ctx.restore();
-            });
-        }
-
-        this.cores.forEach(c => {
-            ctx.save();
-            const currentAngle = c.angle + this.rotation;
-            // [REFINED] Recoil logic: Push back away from center
-            const recoilX = Math.cos(currentAngle) * (c.recoil || 0);
-            const recoilY = Math.sin(currentAngle) * (c.recoil || 0);
-            const cx = tower.x + Math.cos(currentAngle) * this.currentRadius + recoilX;
-            const cy = tower.y + Math.sin(currentAngle) * this.currentRadius + recoilY;
-            ctx.translate(cx, cy);
-
-            let r = c.radius + c.pulse; // No more static size expansion
-
-            // [NEW] Core Instability Glitch: Phase 2 only
-            if (this.phase === 2 && Math.random() < 0.1) {
-                r += (Math.random() - 0.5) * 20;
-            }
-
-            let color = c.isTarget ? '#ff00ff' : '#00ffff';
-
-            // [NEW] Color Glitch Logic
-            if (this.phase === 2 && Math.random() < 0.05) {
-                color = (Math.random() > 0.5) ? '#ff0033' : '#ffffff';
-            }
-
-            // Glimpse Alpha logic
-            let alpha = 0.7;
-            if (this.state === 'boundary_siege') alpha = this.glimpseAlpha || 0.3;
-            else if (this.phase === 2) alpha = 0.7 + Math.random() * 0.3;
-
-            if (c.hitFlash > 0) {
-                // Intense white strobe on impact like normal mobs
-                ctx.strokeStyle = '#fff';
-                ctx.fillStyle = '#fff';
-                ctx.globalAlpha = 0.5 + c.hitFlash * 0.5;
-            } else {
-                ctx.strokeStyle = color;
-                ctx.fillStyle = color;
-                ctx.lineWidth = 4;
-                ctx.globalAlpha = alpha;
-            }
-
-            // Draw Core
-            ctx.beginPath();
-            if (this.phase === 2 && Math.random() < 0.03) {
-                // Glitch: Draw a square instead of a hexagon 3% of the time
-                ctx.rect(-r, -r, r * 2, r * 2);
-            } else {
-                // Standard Hexagon
-                for (let i = 0; i < 6; i++) {
-                    const a = (i * Math.PI) / 3;
-                    const px = Math.cos(a) * r;
-                    const py = Math.sin(a) * r;
-                    if (i === 0) ctx.moveTo(px, py);
-                    else ctx.lineTo(px, py);
-                }
-                ctx.closePath();
-            }
-
-            ctx.stroke();
-            if (c.isTarget) ctx.fill();
-
-            // [NEW] Echo effect for rapid Phase 2 rotation
-            if (this.phase === 2 && Math.random() < 0.2) {
-                ctx.save();
-                ctx.rotate(0.2);
-                ctx.strokeStyle = '#fff';
-                ctx.globalAlpha = 0.2;
-                ctx.stroke();
-                ctx.restore();
-            }
-
-            ctx.restore();
-        });
-    }
-}
-
-class GlitchSensorBoss {
-    constructor() {
-        this.type = 'glitch_sensor';
-        this.hp = 8;
-        this.maxHp = 8;
-        this.cores = []; // Will store {x, y, isTarget, radius}
-        this.state = 'active';
-        this.blinkTimer = 4.0;
-        this.glitchTimer = 0;
-
-        this.spawnDecoys();
-
-        const bossHud = document.getElementById('boss-hud');
-        if (bossHud) bossHud.classList.remove('hidden');
-        this.updateHpBar();
-        createMapMessage("GLITCH DETECTED - SECTOR 20");
-    }
-
-    spawnDecoys() {
-        this.cores = [];
-        const bw = virtualWidth / 2 - 100;
-        const bh = virtualHeight / 2 - 100;
-
-        let targetIdx = Math.floor(Math.random() * 4);
-        for (let i = 0; i < 4; i++) {
-            let rx = (Math.random() - 0.5) * bw * 2;
-            let ry = (Math.random() - 0.5) * bh * 2;
-
-            // Ensure not too close to tower
-            if (Math.hypot(rx, ry) < 200) {
-                rx = (rx / Math.abs(rx)) * 250;
-                ry = (ry / Math.abs(ry)) * 250;
-            }
-
-            this.cores.push({
-                x: tower.x + rx,
-                y: tower.y + ry,
-                radius: 45,
-                isTarget: (i === targetIdx),
-                pulse: 0,
-                hitFlash: 0,
-                jiggle: 0
-            });
-        }
-
-        // Blink effects at all locations
-        this.cores.forEach(c => {
-            for (let i = 0; i < 8; i++) {
-                particles.push({
-                    x: c.x, y: c.y, vx: (Math.random() - 0.5) * 200, vy: (Math.random() - 0.5) * 200,
-                    life: 0.4, size: 3, color: '#ff00ff', type: 'sparkle'
-                });
-            }
-        });
-        triggerCameraShake(200, 5);
-        this.state = 'active';
-        this.blinkTimer = 4.0;
-    }
-
-    update(dt) {
-        this.blinkTimer -= dt;
-        this.glitchTimer += dt;
-
-        if (this.blinkTimer <= 0) {
-            this.spawnDecoys();
-        }
-
-        this.cores.forEach(c => {
-            c.pulse = Math.sin(performance.now() / 100) * 5;
-            if (c.hitFlash > 0) c.hitFlash -= dt * 5;
-            if (c.jiggle > 0) c.jiggle -= dt * 10;
-        });
-    }
-
-    onHit(idx, x, y) {
-        let hitCore = this.cores[idx];
-        if (!hitCore) return;
-
-        // If no core is the target (already hit), ignore lingering bullets
-        const hasTarget = this.cores.some(c => c.isTarget);
-        if (!hasTarget) return;
-
-        if (hitCore.isTarget) {
-            hitCore.isTarget = false; // Prevent multiple hits same frame
-            this.hp = Math.max(0, this.hp - 1);
-            this.updateHpBar();
-            triggerCameraShake(400, 15);
-            createFloatingText(x, y, "CORE COMPROMISED!", "#0f0");
-
-            hitCore.hitFlash = 1.0;
-            hitCore.jiggle = 20;
-
-            // Shockwave
-            particles.push({
-                x: x, y: y, vx: 0, vy: 0,
-                life: 0.5, size: 60, color: '#0f0', type: 'shockwave'
-            });
-
-            for (let i = 0; i < 8; i++) {
-                let ang = Math.random() * Math.PI * 2;
-                let spd = 100 + Math.random() * 200;
-                particles.push({
-                    x: x, y: y, vx: Math.cos(ang) * spd, vy: Math.sin(ang) * spd,
-                    life: 1.0, size: 4, color: '#0f0', type: 'sparkle'
-                });
-            }
-
-            if (this.hp <= 0) {
-                this.hp = 0;
-                this.state = 'defeated';
-                isBossFight = false;
-                if (currentBoss === this) currentBoss = null;
-                this.onDefeat();
-            } else {
-                this.spawnDecoys(); // Teleport immediately on hit
-            }
-        } else {
-            // MISTAKE
-            createFloatingText(x, y, "DECOY!", "#f00");
-            for (let i = 0; i < 4; i++) {
-                particles.push({
-                    x: x, y: y, vx: (Math.random() - 0.5) * 300, vy: (Math.random() - 0.5) * 300,
-                    life: 0.6, size: 5, color: '#f00', type: 'sparkle'
-                });
-            }
-            // Penalty: Move logic
-            this.blinkTimer = Math.min(this.blinkTimer, 0.5);
-            for (let k = 0; k < 3; k++) { const angle = Math.random() * Math.PI * 2; spawnAnomalyEnemy('blinker', x + Math.cos(angle) * 100, y + Math.sin(angle) * 100, angle, 50); }
-        }
-    }
-
-    updateHpBar() {
-        if (typeof updateBossHUD === 'function') {
-            updateBossHUD(this.hp, this.maxHp);
-        }
-    }
-
-    onDefeat() {
-        console.warn("[BOSS] DEFEATED: Glitch Sensor");
-
-        // --- 1. IMMEDIATE STATE CLEARING ---
-        isBossFight = false;
-        if (currentBoss === this) currentBoss = null;
-        gameState = 'bossTransition'; // Prevent random wave progressing
-        enemies.forEach(e => e.dead = true);
-
-        // --- 2. SAFE REWARD & HUD ---
-        try {
-            hideBossHUD();
-            playerEternityShards = (typeof playerEternityShards !== 'undefined' ? playerEternityShards : 0) + 15;
-            updateHUD();
-            createMapMessage("SYSTEM STABILIZED");
-        } catch (e) {
-            console.error("[BOSS] Error in rewards:", e);
-        }
-
-        // --- 3. RELIABLE WAVE TRANSITION ---
-        setTimeout(() => {
-            console.log("[BOSS] Transitioning to next wave...");
-            nextWave();
-        }, 2000);
-    }
-
-    draw(ctx) {
-        this.cores.forEach(c => {
-            ctx.save();
-            let glitchX = (Math.random() - 0.5) * 5;
-            let glitchY = (Math.random() - 0.5) * 5;
-            ctx.translate(c.x + glitchX, c.y + glitchY);
-
-            const r = c.radius + c.pulse + (c.jiggle || 0);
-            let color = c.isTarget ? '#cc00ff' : '#660099';
-
-            if (c.hitFlash > 0) {
-                ctx.shadowBlur = 30;
-                ctx.shadowColor = '#fff';
-                ctx.strokeStyle = '#fff';
-                ctx.fillStyle = '#fff';
-                ctx.globalAlpha = 0.4 + c.hitFlash * 0.6;
-                ctx.lineWidth = 4;
-            } else {
-                ctx.strokeStyle = color;
-                ctx.lineWidth = 2;
-                ctx.globalAlpha = 1.0;
-            }
-
-            // Outer Glitchy Aura
-            ctx.setLineDash([5, 10]);
-            ctx.beginPath();
-            ctx.arc(0, 0, r + 10, 0, Math.PI * 2);
-            ctx.stroke();
-            ctx.setLineDash([]);
-
-            if (c.hitFlash > 0) ctx.globalAlpha = 1.0;
-            else ctx.globalAlpha = 0.4 + Math.sin(this.glitchTimer * 10) * 0.2;
-
-            // Core Shape
-            ctx.fillStyle = c.hitFlash > 0 ? '#fff' : (c.isTarget ? '#cc00ff' : '#660099');
-            ctx.beginPath();
-            for (let i = 0; i < 4; i++) {
-                let a = i * Math.PI / 2 + this.glitchTimer;
-                let px = Math.cos(a) * r;
-                let py = Math.sin(a) * r;
-                if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
-            }
-            ctx.closePath();
-            ctx.fill();
-            ctx.stroke();
-
-            // Inner eye
-            ctx.fillStyle = '#fff';
-            let eyeSize = 5 + Math.random() * 3;
-            ctx.beginPath();
-            ctx.arc(0, 0, eyeSize, 0, Math.PI * 2);
-            ctx.fill();
-
-            ctx.restore();
-        });
-    }
-}
 
 
 const UNLOCK_CONDITIONS = {
@@ -1756,6 +1843,11 @@ function getObservatoryTowerRequiredXP(level) {
 }
 
 function addXP(amount) {
+    // 관측맵 모드: 경험치 증폭 스킬 + 행성 배율 적용
+    if (currentMode === 'observatory') {
+        const _planet = PLANET_DATA[currentPlanet] || { xpMult: 1 };
+        amount = Math.round(amount * _planet.xpMult * (1 + getSkillTreeEffect('xpMult')));
+    }
     playerXP += amount;
     waveXPGain += amount; // Track XP for wave clear summary
     let reqXP = getRequiredXP(playerLevel);
@@ -1818,8 +1910,7 @@ function updateIngameLevelUI() {
     if (legacyXpReqEl) legacyXpReqEl.textContent = req;
     if (legacyXpBar) legacyXpBar.style.width = Math.min(100, (playerXP / req) * 100) + '%';
 
-    const uiGold = document.getElementById('gold-text');
-    if (uiGold) uiGold.textContent = `GOLD: ${playerGold}`;
+    updateGoldHUD();
 
     const uiShards = document.getElementById('shard-text');
     if (uiShards) uiShards.innerHTML = `&#10022; ${typeof playerEternityShards !== 'undefined' ? playerEternityShards : 0}`;
@@ -1827,18 +1918,92 @@ function updateIngameLevelUI() {
 
 function updateObservatoryTowerHUD() {
     const panel = document.getElementById('obs-tower-xp-hud');
+    const hpTextEl = document.getElementById('obs-tower-hp-text');
+    const hpFillEl = document.getElementById('obs-tower-hp-fill');
     const levelEl = document.getElementById('obs-tower-level-label');
     const xpEl = document.getElementById('obs-tower-xp-text');
     const fillEl = document.getElementById('obs-tower-xp-fill');
-    if (!panel || !levelEl || !xpEl || !fillEl) return;
+    const repairStatusEl = document.getElementById('obs-repair-status');
+    const repairLabelEl = document.getElementById('obs-repair-label');
+    const repairTimeEl = document.getElementById('obs-repair-time');
+    const repairFillEl = document.getElementById('obs-repair-progress-fill');
+    if (!panel || !levelEl || !xpEl || !fillEl || !hpTextEl || !hpFillEl) return;
 
     const maxXp = Math.max(1, tower.maxXp || getObservatoryTowerRequiredXP(tower.level || 1));
     const currentXp = Math.max(0, tower.xp || 0);
     const fillRatio = Math.max(0, Math.min(1, currentXp / maxXp));
+    const hpRatio = Math.max(0, Math.min(1, tower.hp / Math.max(1, tower.maxHp || 1)));
+
+    hpTextEl.textContent = `${Math.ceil(Math.max(0, tower.hp))} / ${tower.maxHp}`;
+    hpFillEl.style.width = `${hpRatio * 100}%`;
+    if (hpRatio > 0.6) hpFillEl.style.background = 'linear-gradient(90deg, #2cff88, #b6ff6b)';
+    else if (hpRatio > 0.3) hpFillEl.style.background = 'linear-gradient(90deg, #ffb347, #ffd86b)';
+    else hpFillEl.style.background = 'linear-gradient(90deg, #ff5a5a, #ff9a3c)';
 
     levelEl.textContent = `TOWER LV.${tower.level || 1}`;
     xpEl.textContent = `${currentXp} / ${maxXp} XP`;
     fillEl.style.width = `${fillRatio * 100}%`;
+
+    if (repairStatusEl && repairLabelEl && repairTimeEl && repairFillEl) {
+        if (tower.isRepairing) {
+            const repairRatio = tower.repairDuration > 0
+                ? Math.max(0, Math.min(1, 1 - (tower.repairTimer / tower.repairDuration)))
+                : 0;
+            repairStatusEl.classList.remove('hidden');
+            repairLabelEl.textContent = 'AUTO REPAIR ACTIVE';
+            repairTimeEl.textContent = `${Math.max(0, tower.repairTimer).toFixed(1)}s`;
+            repairFillEl.style.width = `${repairRatio * 100}%`;
+        } else {
+            repairStatusEl.classList.add('hidden');
+            repairLabelEl.textContent = 'SYSTEM STABLE';
+            repairTimeEl.textContent = '0.0s';
+            repairFillEl.style.width = '0%';
+        }
+    }
+}
+
+function getObservatoryRepairDuration() {
+    const stats = getEquippedItemStats();
+    const totalReduction = Math.max(0, Math.min(0.65, stats.repairTimeReduce || 0));
+    return 60 * (1 - totalReduction);
+}
+
+function startObservatoryRepair() {
+    tower.isRepairing = true;
+    tower.repairDuration = getObservatoryRepairDuration();
+    tower.repairTimer = tower.repairDuration;
+    tower.repairLockHp = Math.max(1, Math.round(tower.maxHp * 0.4));
+    tower.hp = 0;
+    tower.fireTimer = Math.max(tower.fireTimer, 0.75);
+    tower.pulse = 0.95;
+    observatoryTarget = null;
+    isAttackMode = false;
+    addObservatoryLog('TOWER AUTO-REPAIR ENGAGED');
+    triggerCameraShake(450, 14);
+    updateObservatoryTowerHUD();
+}
+
+function finishObservatoryRepair() {
+    tower.isRepairing = false;
+    tower.repairTimer = 0;
+    tower.hp = Math.max(1, tower.repairLockHp || Math.round(tower.maxHp * 0.4));
+    tower.shield = tower.maxShield;
+    tower.shieldRegenLock = 2.5;
+    tower.fireTimer = Math.max(tower.fireTimer, 0.35);
+    addObservatoryLog('TOWER REPAIR COMPLETE');
+    for (let i = 0; i < 18; i++) {
+        particles.push({
+            x: tower.x + (Math.random() - 0.5) * 40,
+            y: tower.y + (Math.random() - 0.5) * 40,
+            vx: (Math.random() - 0.5) * 140,
+            vy: (Math.random() - 0.5) * 140,
+            life: 0.8,
+            size: 4,
+            color: '#6cffb0',
+            type: 'sparkle'
+        });
+    }
+    updateObservatoryTowerHUD();
 }
 
 function addObservatoryTowerXP(amount) {
@@ -1959,7 +2124,10 @@ function getEquippedItemStats() {
         maxHpAdd: 0,
         regenAdd: 0,
         rangeMult: 0,
-        goldMult: 0
+        goldMult: 0,
+        repairTimeReduce: 0,
+        shieldHpAdd: 0,
+        shieldRegen: 0
     };
 
     for (let slot in equippedTowerItems) {
@@ -1985,13 +2153,20 @@ function updateTowerStats() {
     const obsHpBonus = (currentMode === 'observatory') ? getObsHpBonus() : 0;
     
     const oldMaxHp = tower.maxHp;
-    tower.maxHp = 100 + (hpLvl * 50) + shopHpBonus + obsHpBonus + stats.maxHpAdd;
+    const oldMaxShield = tower.maxShield || 0;
+    tower.maxHp = 10 + (hpLvl * 50) + shopHpBonus + obsHpBonus + stats.maxHpAdd;
+    tower.maxShield = currentMode === 'observatory' ? Math.max(0, Math.round(stats.shieldHpAdd || 0)) : 0;
     
     // If max HP increased, give some current HP
     if (tower.maxHp > oldMaxHp && tower.hp > 0) {
         tower.hp += (tower.maxHp - oldMaxHp);
     }
     tower.hp = Math.min(tower.hp, tower.maxHp);
+    if (tower.maxShield > oldMaxShield) {
+        tower.shield = Math.min(tower.maxShield, (tower.shield || 0) + (tower.maxShield - oldMaxShield));
+    } else {
+        tower.shield = Math.min(Math.max(0, tower.shield || 0), tower.maxShield);
+    }
 
     // 2. Fire Rate
     tower.maxFireTimer = getFireRate();
@@ -3700,7 +3875,7 @@ const WEAPONS = {
             if (dist > this.obsRange) return;
 
             const scaleFactor = 1 / Math.sqrt(currentBaseScale);
-            const bulletSpeed = 600 * scaleFactor * getObsSpeedMult();
+            const bulletSpeed = 320 * scaleFactor * getObsSpeedMult();
 
             bullets.push({
                 attackPower: 1,
@@ -3992,6 +4167,10 @@ const hudCores = document.getElementById('core-text');
 const hudCoresShop = document.getElementById('shop-cores-display');
 
 const startPanel = document.getElementById('start-panel');
+const observationMapPanel = document.getElementById('observation-map-panel');
+const observationMapNodesEl = document.getElementById('observation-map-nodes');
+const observationMapTooltip = document.getElementById('observation-map-tooltip');
+const btnObservationMapBack = document.getElementById('btn-observation-map-back');
 const skillPanel = document.getElementById('skill-panel');
 const weaponSkillPanel = document.getElementById('weapon-skill-panel');
 const gameOverPanel = document.getElementById('game-over-panel');
@@ -4028,6 +4207,349 @@ const btnClearHome = document.getElementById('btn-clear-home');
 const finalXpValEl = document.getElementById('final-xp-val');
 const waveXpValEl = document.getElementById('wave-xp-val');
 const waveGoldValEl = document.getElementById('wave-gold-val');
+
+function applyObservationMapLobbyLabels() {
+    if (btnStart) btnStart.textContent = '게임 시작';
+    // btnSkillTree는 항상 스킬트리로 유지 (관측맵과 별개)
+    if (btnObservatory) btnObservatory.style.display = 'none';
+    if (btnTestMap) btnTestMap.style.display = 'none';
+    if (btnRestart) btnRestart.textContent = '관측맵 재진입';
+    const clearRestartBtn = document.getElementById('btn-clear-restart');
+    if (clearRestartBtn) clearRestartBtn.textContent = '관측맵 재진입';
+}
+
+applyObservationMapLobbyLabels();
+
+const OBSERVATION_MAP_NODES = {
+    start: {
+        id: 'start',
+        type: 'battle',
+        name: '초기 관측점',
+        desc: '관측맵의 첫 전투 노드입니다.',
+        links: ['reward_1', 'battle_1']
+    },
+    reward_1: {
+        id: 'reward_1',
+        type: 'reward',
+        name: '파편 반응',
+        desc: '차원 파편을 회수합니다.',
+        reward: { shards: 5 },
+        links: ['battle_2']
+    },
+    battle_1: {
+        id: 'battle_1',
+        type: 'battle',
+        name: '불안정 노드',
+        desc: '기본보다 적 밀도가 높은 관측 전투입니다.',
+        links: ['upgrade_1']
+    },
+    upgrade_1: {
+        id: 'upgrade_1',
+        type: 'upgrade',
+        name: '관측 증폭',
+        desc: '다음 관측을 위한 강화 지점입니다.',
+        links: ['boss_1']
+    },
+    battle_2: {
+        id: 'battle_2',
+        type: 'battle',
+        name: '편향 노드',
+        desc: '우회 경로의 관측 전투입니다.',
+        links: ['boss_1']
+    },
+    boss_1: {
+        id: 'boss_1',
+        type: 'boss',
+        name: '구역 핵',
+        desc: '첫 관측 구역의 마무리 노드입니다.',
+        links: []
+    }
+};
+
+let observationMapState = JSON.parse(localStorage.getItem('nodebuster_observation_map_state')) || {
+    cleared: [],
+    unlocked: ['start']
+};
+let currentObservationNodeId = null;
+
+function saveObservationMapState() {
+    localStorage.setItem('nodebuster_observation_map_state', JSON.stringify(observationMapState));
+}
+
+function unlockObservationLinks(nodeId) {
+    const node = OBSERVATION_MAP_NODES[nodeId];
+    if (!node) return;
+    node.links.forEach(linkId => {
+        if (!observationMapState.unlocked.includes(linkId)) {
+            observationMapState.unlocked.push(linkId);
+        }
+    });
+    saveObservationMapState();
+}
+
+function completeObservationNode(nodeId) {
+    if (!observationMapState.cleared.includes(nodeId)) {
+        observationMapState.cleared.push(nodeId);
+    }
+    unlockObservationLinks(nodeId);
+}
+
+function renderObservationMap() {
+    if (!observationMapNodesEl) return;
+    observationMapNodesEl.innerHTML = '';
+
+    Object.values(OBSERVATION_MAP_NODES).forEach(node => {
+        const isUnlocked = observationMapState.unlocked.includes(node.id);
+        const isCleared = observationMapState.cleared.includes(node.id);
+        const button = document.createElement('button');
+        button.className = `neon-button observation-map-node ${isCleared ? 'cleared' : ''}`;
+        button.dataset.nodeId = node.id;
+        button.disabled = !isUnlocked;
+        button.style.minHeight = '118px';
+        button.style.textAlign = 'left';
+        button.style.whiteSpace = 'normal';
+        button.style.borderColor = isCleared ? '#00ffaa' : (isUnlocked ? '#cc66ff' : '#555');
+        button.style.color = isCleared ? '#00ffaa' : (isUnlocked ? '#f0d8ff' : '#777');
+        button.innerHTML = `
+            <div style="font-size:0.72rem;letter-spacing:2px;color:${isCleared ? '#00ffaa' : '#cc66ff'};">${node.type.toUpperCase()}</div>
+            <div style="font-size:1rem;margin:6px 0;">${node.name}</div>
+            <div style="font-size:0.72rem;line-height:1.35;opacity:0.8;">${isUnlocked ? node.desc : '잠긴 관측 노드입니다.'}</div>
+        `;
+        observationMapNodesEl.appendChild(button);
+    });
+}
+
+const OBSERVATION_MAP_NODE_VIEW = {
+    start: { x: 92, y: 288, icon: '◆', color: '#ff4b5f' },
+    reward_1: { x: 182, y: 288, icon: '●', color: '#e5d94d' },
+    battle_1: { x: 260, y: 222, icon: '◇', color: '#36d96d' },
+    upgrade_1: { x: 404, y: 222, icon: '+', color: '#5cc8ff' },
+    battle_2: { x: 336, y: 336, icon: '^', color: '#e5d94d' },
+    boss_1: { x: 560, y: 222, icon: '!', color: '#ff4b5f' }
+};
+
+function getObservationNodeView(node) {
+    return OBSERVATION_MAP_NODE_VIEW[node.id] || { x: 380, y: 215, icon: '?', color: '#dddddd' };
+}
+
+function renderObservationMap() {
+    if (!observationMapNodesEl) return;
+    observationMapNodesEl.innerHTML = '';
+
+    // 콘텐츠 래퍼 — 이 div 에 transform(팬/줌)을 적용
+    const content = document.createElement('div');
+    content.id = 'obs-map-content';
+    content.style.cssText = 'position:absolute;top:0;left:0;transform-origin:0 0;width:0;height:0;';
+    observationMapNodesEl.appendChild(content);
+
+    const nodes = Object.values(OBSERVATION_MAP_NODES);
+
+    // SVG 연결선 (760×430 좌표계 고정)
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('class', 'observation-map-links');
+    svg.setAttribute('viewBox', '0 0 760 430');
+    svg.setAttribute('width', '760');
+    svg.setAttribute('height', '430');
+    nodes.forEach(node => {
+        const from = getObservationNodeView(node);
+        node.links.forEach(linkId => {
+            const target = OBSERVATION_MAP_NODES[linkId];
+            if (!target) return;
+            const to = getObservationNodeView(target);
+            const line = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+            line.setAttribute('x1', from.x); line.setAttribute('y1', from.y);
+            line.setAttribute('x2', to.x);   line.setAttribute('y2', to.y);
+            if (observationMapState.cleared.includes(node.id) || observationMapState.unlocked.includes(target.id)) {
+                line.setAttribute('class', 'active');
+            }
+            svg.appendChild(line);
+        });
+    });
+    content.appendChild(svg);
+
+    // 노드 버튼 (px 절대 위치 — 스킬트리와 동일 방식)
+    nodes.forEach(node => {
+        const view = getObservationNodeView(node);
+        const isUnlocked = observationMapState.unlocked.includes(node.id);
+        const isCleared = observationMapState.cleared.includes(node.id);
+        const button = document.createElement('button');
+        button.className = `observation-map-node ${isCleared ? 'cleared' : ''} ${isUnlocked ? 'unlocked' : 'locked'}`;
+        button.dataset.nodeId = node.id;
+        button.type = 'button';
+        button.style.left = `${view.x}px`;
+        button.style.top  = `${view.y}px`;
+        button.style.setProperty('--node-color', isUnlocked ? view.color : '#777777');
+        button.textContent = view.icon;
+        button.setAttribute('aria-label', node.name);
+        button.addEventListener('mouseenter', (event) => showObservationMapTooltip(node, view, isUnlocked, isCleared, event));
+        button.addEventListener('mousemove', moveObservationMapTooltip);
+        button.addEventListener('mouseleave', hideObservationMapTooltip);
+        content.appendChild(button);
+    });
+}
+
+function showObservationMapTooltip(node, view, isUnlocked, isCleared, event) {
+    if (!observationMapTooltip) return;
+    observationMapTooltip.classList.remove('hidden');
+    observationMapTooltip.style.color = isUnlocked ? view.color : '#777777';
+    observationMapTooltip.innerHTML = `
+        <div><span class="type">${view.icon}</span><span class="name">${node.name}</span></div>
+        <div class="desc">${isUnlocked ? node.desc : '잠긴 관측 노드입니다.'}</div>
+        <div class="state">${isCleared ? 'MAX' : (isUnlocked ? node.type.toUpperCase() : 'LOCKED')}</div>
+    `;
+    moveObservationMapTooltip(event);
+}
+
+function moveObservationMapTooltip(event) {
+    if (!observationMapTooltip || observationMapTooltip.classList.contains('hidden')) return;
+    observationMapTooltip.style.left = `${event.clientX + 18}px`;
+    observationMapTooltip.style.top = `${event.clientY + 18}px`;
+}
+
+function hideObservationMapTooltip() {
+    if (observationMapTooltip) observationMapTooltip.classList.add('hidden');
+}
+
+// --- Observation Map Pan/Zoom State ---
+let obsMapScale = 1;
+let obsMapX = 0;
+let obsMapY = 0;
+let obsMapIsPanning = false;
+let obsMapStartX = 0, obsMapStartY = 0;
+
+function updateObsMapTransform() {
+    const content = document.getElementById('obs-map-content');
+    if (content) content.style.transform = `translate(${obsMapX}px, ${obsMapY}px) scale(${obsMapScale})`;
+}
+
+function initObsMapView() {
+    // 콘텐츠(760×430)를 캔버스 중앙에 맞춤
+    const el = observationMapNodesEl;
+    if (!el) return;
+    obsMapScale = 1;
+    obsMapX = (el.clientWidth  - 760) / 2;
+    obsMapY = (el.clientHeight - 430) / 2;
+    updateObsMapTransform();
+}
+
+// 팬 이벤트
+if (observationMapNodesEl) {
+    observationMapNodesEl.addEventListener('mousedown', (e) => {
+        if (observationMapPanel.classList.contains('hidden')) return;
+        if (e.target.closest('.observation-map-node')) return; // 노드 클릭은 팬 제외
+        obsMapIsPanning = true;
+        obsMapStartX = e.clientX - obsMapX;
+        obsMapStartY = e.clientY - obsMapY;
+        observationMapNodesEl.style.cursor = 'grabbing';
+    });
+}
+
+window.addEventListener('mousemove', (e) => {
+    if (!obsMapIsPanning) return;
+    obsMapX = e.clientX - obsMapStartX;
+    obsMapY = e.clientY - obsMapStartY;
+    updateObsMapTransform();
+});
+
+window.addEventListener('mouseup', () => {
+    if (obsMapIsPanning) {
+        obsMapIsPanning = false;
+        if (observationMapNodesEl) observationMapNodesEl.style.cursor = 'grab';
+    }
+});
+
+// 줌 이벤트 (Alt + 휠)
+if (observationMapNodesEl) {
+    observationMapNodesEl.addEventListener('wheel', (e) => {
+        if (observationMapPanel.classList.contains('hidden')) return;
+        if (!e.altKey) return;
+        e.preventDefault();
+        const wheel = e.deltaY < 0 ? 1 : -1;
+        const zoomFactor = Math.exp(wheel * 0.1);
+        const newScale = Math.max(0.3, Math.min(obsMapScale * zoomFactor, 4.0));
+
+        const rect = observationMapNodesEl.getBoundingClientRect();
+        const mx = e.clientX - rect.left;
+        const my = e.clientY - rect.top;
+        const targetX = (mx - obsMapX) / obsMapScale;
+        const targetY = (my - obsMapY) / obsMapScale;
+
+        obsMapScale = newScale;
+        obsMapX = mx - targetX * obsMapScale;
+        obsMapY = my - targetY * obsMapScale;
+        updateObsMapTransform();
+    }, { passive: false });
+}
+
+function renderPlanetSelector() {
+    const el = document.getElementById('planet-selector');
+    if (!el || !Object.keys(PLANET_DATA).length) return;
+
+    const planetProgress = JSON.parse(localStorage.getItem('nodebuster_planet_progress') || '{"clearedBosses":{}}');
+
+    el.innerHTML = Object.entries(PLANET_DATA).map(([id, p]) => {
+        const isUnlocked = !p.unlockReq || planetProgress.clearedBosses?.[p.unlockReq];
+        const isSelected = currentPlanet === id;
+        const stars = '★'.repeat(p.difficulty || 1) + '☆'.repeat(Math.max(0, 5 - (p.difficulty || 1)));
+        return `<button
+            onclick="selectPlanet('${id}')"
+            ${!isUnlocked ? 'disabled' : ''}
+            style="
+                font-family:'Orbitron',sans-serif;font-size:9px;letter-spacing:1px;
+                padding:6px 14px;border-radius:2px;cursor:${isUnlocked?'pointer':'not-allowed'};
+                background:${isSelected ? 'rgba(200,100,255,0.18)' : 'transparent'};
+                border:1px solid ${isSelected ? '#cc66ff' : isUnlocked ? '#444' : '#222'};
+                color:${isSelected ? '#cc66ff' : isUnlocked ? '#aaa' : '#444'};
+                transition:all 0.15s;
+            ">
+            ${p.icon || ''} ${p.name}
+            <span style="display:block;font-size:8px;color:#555;margin-top:2px">${stars} XP×${p.xpMult} G×${p.goldMult}</span>
+            ${!isUnlocked ? '<span style="display:block;font-size:8px;color:#444">🔒 LOCKED</span>' : ''}
+        </button>`;
+    }).join('');
+}
+
+function selectPlanet(id) {
+    currentPlanet = id;
+    localStorage.setItem('nodebuster_current_planet', id);
+    renderPlanetSelector();
+}
+
+function openObservationMap() {
+    if (startPanel) startPanel.classList.add('hidden');
+    if (skillPanel) skillPanel.classList.add('hidden');
+    if (weaponSkillPanel) weaponSkillPanel.classList.add('hidden');
+    renderPlanetSelector();
+    if (observationMapPanel) observationMapPanel.classList.remove('hidden');
+    renderObservationMap();
+    // 열릴 때마다 뷰 초기화 (콘텐츠 중앙 정렬)
+    requestAnimationFrame(initObsMapView);
+}
+
+function handleObservationNode(nodeId) {
+    const node = OBSERVATION_MAP_NODES[nodeId];
+    if (!node || !observationMapState.unlocked.includes(nodeId)) return;
+
+    if (node.type === 'reward') {
+        if (!observationMapState.cleared.includes(nodeId)) {
+            playerEternityShards += node.reward?.shards || 0;
+            saveProgress();
+            completeObservationNode(nodeId);
+        }
+        renderObservationMap();
+        return;
+    }
+
+    if (node.type === 'upgrade') {
+        completeObservationNode(nodeId);
+        renderObservationMap();
+        return;
+    }
+
+    if (observationMapPanel) observationMapPanel.classList.add('hidden');
+    currentObservationNodeId = nodeId;
+    startGame('observatory');
+}
 const btnIngameBack = document.getElementById('btn-ingame-back');
 const btnNextWave = document.getElementById('btn-next-wave');
 const btnClearSkill = document.getElementById('btn-clear-skill');
@@ -4085,6 +4607,10 @@ if (!localStorage.getItem('nodebuster_dual_bow_forced')) {
 let currentMode = 'normal';
 let isTestMode = false; // Backward compatibility for specific test zooming
 
+function isManualWeaponInputDisabled() {
+    return currentMode === 'observatory' || isDimensionMode;
+}
+
 // --- Resize ---
 canvas.width = 1100;
 canvas.height = 800;
@@ -4141,8 +4667,7 @@ canvas.addEventListener('click', e => {
             qaTotalGold += item.value;
             waveGoldGain += item.value; // Track gold for wave summary
             mineGold += item.value;
-            const goldText = document.getElementById('gold-text');
-            if (goldText) goldText.textContent = `GOLD: ${playerGold}`;
+            updateGoldHUD();
             if (mineGoldEl) mineGoldEl.textContent = mineGold;
             saveProgress();
             for (let p = 0; p < 6; p++) particles.push({ x: item.x, y: item.y, vx: (Math.random() - 0.5) * 120, vy: (Math.random() - 0.5) * 120, life: 0.5, size: 4, color: '#ffd700', type: 'sparkle' });
@@ -4162,6 +4687,28 @@ canvas.addEventListener('click', e => {
             for (let p = 0; p < 8; p++) particles.push({ x: item.x, y: item.y, vx: (Math.random() - 0.5) * 150, vy: (Math.random() - 0.5) * 150, life: 0.6, size: 4, color: '#00ffaa', type: 'sparkle' });
         }
     });
+});
+// ─── 랜덤 박스 클릭 수집 핸들러 (클릭으로도 인벤에 추가) ──────────────
+canvas.addEventListener('click', e => {
+    if (gameState !== 'playing') return;
+    const rect = canvas.getBoundingClientRect();
+    const cx = (e.clientX - rect.left) * (canvas.width / rect.width);
+    const cy = (e.clientY - rect.top) * (canvas.height / rect.height);
+
+    for (const item of dropItems) {
+        if (item.collected || item.type !== 'loot_box') continue;
+        const dist = Math.hypot(item.x - cx, item.y - cy);
+        if (dist > item.radius * 2.5) continue;
+        item.collected = true;
+        const cfg2 = LOOT_BOX_RARITIES[item.rarity] || LOOT_BOX_RARITIES.common;
+        addGameInventoryItem('loot_box_' + item.rarity, 1);
+        for (let p = 0; p < 10; p++) {
+            const a = Math.random() * Math.PI * 2;
+            particles.push({ x: item.x, y: item.y, vx: Math.cos(a) * (80 + Math.random() * 120), vy: Math.sin(a) * (80 + Math.random() * 120), life: 0.6, size: 3 + Math.random() * 3, color: cfg2.glow, type: 'sparkle' });
+        }
+        particles.push({ x: item.x, y: item.y - 12, vx: 0, vy: -65, life: 1.1, size: 12, color: cfg2.glow, type: 'goldtext', text: '📦 ' + cfg2.label + ' 획득!' });
+        break;
+    }
 });
 
 // =====================================================================
@@ -4257,12 +4804,21 @@ function spawnMineEnemy(type, x, y, poolConfig) {
 function killEnemy(e) {
     if (e.dead) return;
     e.dead = true;
+    // 죽음 모션: 보스·passive 제외한 일반 몬스터에만 적용
+    if (!e.type.includes('boss') && !isPassiveEntity(e)) {
+        e.deathAnimTime = 0.30;
+        e.deathInitR = e.radius;
+    }
 
     if (currentMode === 'observatory') {
-        const goldReward = 5 + Math.floor(Math.random() * 5);
-        const xpReward = 10 + Math.floor(Math.random() * 10);
+        const _planet = PLANET_DATA[currentPlanet] || { xpMult: 1, goldMult: 1 };
+        const goldReward = 1;
+        const xpReward = Math.round(
+            (10 + Math.floor(Math.random() * 10)) * _planet.xpMult * (1 + getSkillTreeEffect('xpMult'))
+        );
         const towerXpReward = 6 + Math.floor(Math.random() * 5);
         playerGold += goldReward;
+        updateGoldHUD();
         playerXP += xpReward;
         const towerLeveledUp = addObservatoryTowerXP(towerXpReward);
         
@@ -4285,6 +4841,10 @@ function killEnemy(e) {
         checkLevelUp(); // Ensure level up logic still works
         saveProgress();
         updateHUD();
+
+        // 랜덤 드랍 박스
+        const isBossEnemy = e.type && e.type.includes('boss');
+        tryDropLootBox(e.x, e.y, isBossEnemy);
     }
 
     // Death explosion (v1.1.0 Rollback)
@@ -4834,7 +5394,7 @@ window.addEventListener('mousedown', e => {
             weaponSkillViewport.style.cursor = 'grabbing';
         }
     } else if (gameState === 'playing') {
-        if (isDimensionMode) return; // Dimension mode is auto-fire only
+        if (isManualWeaponInputDisabled()) return; // Observation map/dimension combat is auto-fire only
         const coords = screenToGameCoords(e.clientX, e.clientY);
         gameMouseX = coords.x;
         gameMouseY = coords.y;
@@ -4872,10 +5432,10 @@ window.addEventListener('mousedown', e => {
 });
 
 window.addEventListener('mouseup', (e) => {
-    if (isDimensionMode) return; // Prevent manual release in dimension mode
     isPanning = false;
     skillViewport.style.cursor = 'grab';
     weaponSkillViewport.style.cursor = 'grab';
+    if (isManualWeaponInputDisabled()) return; // Prevent manual release in auto-fire modes
 
     if (gameState === 'playing') {
         if (WEAPONS[equippedWeapon] && WEAPONS[equippedWeapon].onMouseUp) {
@@ -4979,6 +5539,7 @@ function showLobby() {
     if (obsTowerPanel) obsTowerPanel.classList.add('hidden');
     if (gameOverPanel) gameOverPanel.classList.add('hidden');
     if (ingameHud) ingameHud.classList.add('hidden');
+    closeGameInventory();
     if (hud) hud.classList.remove('hidden');
     if (mineHud) mineHud.classList.add('hidden');
     const bossHud = document.getElementById('boss-hud');
@@ -5041,10 +5602,6 @@ function updateGaugesUI() {
         if (dangerGauge) dangerGauge.classList.remove('danger-warning');
     }
 
-    // Defeat check: too many nodes survived
-    if (!isTestMode && gameState === 'playing' && currentMode === 'normal' && currentDanger >= maxEnemies) {
-        gameOver(`GAME OVER! Too many nodes (${maxEnemies}+) survived.`);
-    }
 }
 
 function showItemInventory() {
@@ -5123,7 +5680,12 @@ function showWaveClear() {
     let effectiveMaxKills = Math.max(1, maxKillsInWave - winLvl);
     killsInWave = effectiveMaxKills;
     updateGaugesUI();
-    waveClearTitle.textContent = `WAVE ${wave} CLEAR`;
+    if (currentMode === 'observatory' && currentObservationNodeId) {
+        completeObservationNode(currentObservationNodeId);
+        waveClearTitle.textContent = `OBSERVATION NODE CLEAR`;
+    } else {
+        waveClearTitle.textContent = `WAVE ${wave} CLEAR`;
+    }
     waveClearTitle.style.color = '#00ffff';
 
     // Update Achievements
@@ -5166,46 +5728,12 @@ function nextWave() {
     waveText.textContent = `WAVE: ${wave}`;
     localStorage.setItem('nodebuster_saved_wave', wave); // 진행한 웨이브 저장
 
-    if (wave === 10) {
-        // Cinematic entrance for boss wave 10
-        triggerBossEntrance(10);
-        return;
-    }
 
-    if (wave === 20) {
-        isBossFight = true;
-        currentBoss = new GlitchSensorBoss();
-        initBossHUD('Glitch Sensor', currentBoss.hp, currentBoss.maxHp);
-    }
     waveClearPanel.classList.add('hidden');
     waveGoldGain = 0; // Reset reward counters for the new wave
     waveXPGain = 0;
     resetDynamicState();
 
-    // 11웨이브 진입 시 맵을 크게(0.9배로 확장) - 줌아웃 효과 (연출 강화 버전)
-    if (wave === 11 && currentMode === 'normal') {
-        triggerCameraShake(2000, 5); // 2초간 강력한 진동
-        createMapMessage("SYSTEM EXPANDING...");
-
-        // 1.2초간의 지연(뜸들임) 후 실제 맵 확장 및 플레이 시작
-        setTimeout(() => {
-            currentBaseScale = 0.9;
-            targetScale = currentBaseScale;
-            virtualWidth = Math.floor(baseWidth / targetScale);
-            virtualHeight = Math.floor(baseHeight / targetScale);
-
-            lastTime = performance.now();
-            gameState = 'playing';
-            render(); // 확장된 크기로 즉시 맵 경계 재지정
-        }, 1200);
-
-        // 황금 고블린 스폰 준비 (웨이브 11도 확률 체크)
-        goldenGoblinSpawnedThisWave = false;
-        let goblinTrackLvl = getSkillLevel('GoblinHunt');
-        goldenGoblinEligible = Math.random() < (0.3 + goblinTrackLvl * 0.03);
-
-        return; // 아래의 즉시 시작 로직을 건너뜀
-    }
 
     // 황금 고블린 스폰 규칙 적용 (일반 웨이브)
     goldenGoblinSpawnedThisWave = false;
@@ -5225,109 +5753,36 @@ function nextWave() {
     updateGaugesUI(); // UI에 즉시 0% 반영
 
     // Auto expansion every 10 waves starting from 20 (10 is boss special)
-    if (wave > 10 && wave % 10 === 0 && currentMode === 'normal') {
-        triggerMapExpansion();
-    }
 
     // dt 폭증 방지: 일시정지(victory) 상태를 해제하기 전 마지막 시간을 현재로 초기화
     lastTime = performance.now();
     gameState = 'playing';
 }
 
-function triggerBossEntrance(waveNum) {
-    if (waveNum === 10) {
-        isBossFight = true; // Block normal spawning immediately
-        currentBoss = null;
-
-        // Robust selection within the current context
-        const subtitle = waveClearPanel.querySelector('.terminal-subtitle');
-        const buttons = waveClearPanel.querySelector('.terminal-buttons');
-        const resources = waveClearPanel.querySelector('.terminal-resources');
-
-        waveClearPanel.classList.remove('hidden');
-        if (subtitle) {
-            subtitle.textContent = "status code 503: UNKNOWN SIGNAL OVERRIDE";
-            subtitle.style.color = "#ffaa00";
-            subtitle.style.display = 'block'; // Ensure visible
-        }
-        if (buttons) buttons.style.setProperty('display', 'none', 'important');
-        if (resources) resources.style.setProperty('display', 'none', 'important');
-
-        waveClearTitle.textContent = "!!! WARNING !!!";
-        waveClearTitle.style.color = "#ff0000";
-
-        // Reset dynamic state early to clear screen
-        resetDynamicState();
-        targetScale = currentBaseScale;
-        virtualWidth = Math.floor(baseWidth / targetScale);
-        virtualHeight = Math.floor(baseHeight / targetScale);
-
-        // Sequence Start
-        triggerCameraShake(1000, 4);
-
-        // T+1.5s: System Breach
-        setTimeout(() => {
-            waveClearTitle.textContent = "SYSTEM BREACH DETECTED";
-            if (subtitle) subtitle.textContent = "CRITICAL: SECURITY ENCRYPTION FAILED";
-            triggerCameraShake(800, 6);
-            if (mapBoundary) mapBoundary.glitchTimer = 3.0;
-        }, 1500);
-
-        // T+3.5s: Target Identified
-        setTimeout(() => {
-            waveClearTitle.textContent = "TARGET: OCTA-CORE ANOMALY";
-            if (subtitle) subtitle.textContent = "EMERGENCY: SINGULARITY EVENT IMMINENT";
-            triggerCameraShake(800, 10);
-        }, 3500);
-
-        // T+5.5s: Encounter Start
-        setTimeout(() => {
-            waveClearPanel.classList.add('hidden');
-            // Restore hidden UI elements for next regular wave
-            if (subtitle) {
-                subtitle.style.display = 'block';
-                subtitle.textContent = "status code 200: all threats neutralized";
-                subtitle.style.color = "";
-            }
-            if (buttons) buttons.style.setProperty('display', 'flex', 'important');
-            if (resources) resources.style.setProperty('display', 'block', 'important');
-
-            // Start the boss fight
-            isBossFight = true;
-            currentBoss = new OctaCoreBoss();
-            initBossHUD('OctaCore Breach', currentBoss.hp, currentBoss.maxHp);
-            lastTime = performance.now();
-            gameState = 'playing';
-
-            // Final visual burst
-            for (let i = 0; i < 40; i++) {
-                let a = Math.random() * Math.PI * 2;
-                particles.push({
-                    x: tower.x, y: tower.y,
-                    vx: Math.cos(a) * 600, vy: Math.sin(a) * 600,
-                    life: 1.2, size: 10, color: i % 2 === 0 ? '#ff00ff' : '#00ffff', type: 'flash'
-                });
-            }
-        }, 5500);
-    }
-}
 
 function showSkillTree() {
-    gameState = 'lobby'; // Ensure game state is set to lobby so inputs are handled correctly
+    gameState = 'lobby';
+    // 혹시 남아있는 흔들림 완전 제거
+    cameraShakeTime = 0;
+    cameraShakeIntensity = 0;
+    if (canvas) canvas.style.transform = '';
     startPanel.classList.add('hidden');
-    document.getElementById('item-panel').classList.add('hidden'); // Hide item panel if returning
+    document.getElementById('item-panel').classList.add('hidden');
     skillPanel.classList.remove('hidden');
-    skillTreeScale = 1;
 
-    // Use a small delay or check for zero to handle layout timing issues
+    // 리스너 최초 1회만 연결
+    if (!skillPanel.getAttribute('data-listeners-attached')) {
+        initSkillTreeListeners();
+        skillPanel.setAttribute('data-listeners-attached', '1');
+    }
+
+    skillTreeScale = 1;
     const vWidth = skillViewport.clientWidth || 1100;
     const vHeight = skillViewport.clientHeight || 800;
-
     skillTreeX = vWidth / 2 - 1500;
     skillTreeY = vHeight / 2 - 1500;
     updateSkillTreeTransform();
     refreshSkillNodes();
-    centerSkillNodes();
 }
 
 function showWeaponSkillTree() {
@@ -5343,7 +5798,6 @@ function showWeaponSkillTree() {
     skillTreeY = vHeight / 2 - 1500 * 0.6;
     updateSkillTreeTransform();
     refreshSkillNodes();
-    centerSkillNodes();
 }
 
 function hideWeaponSkillTree() {
@@ -5356,9 +5810,16 @@ function showItemInventory() {
     document.getElementById('item-panel').classList.remove('hidden');
 }
 
-btnStart.addEventListener('click', () => startGame('normal'));
+btnStart.addEventListener('click', () => {
+    if (playerLevel >= 10) {
+        openObservationMap();
+    } else {
+        currentObservationNodeId = 'start';
+        startGame('observatory');
+    }
+});
 if (btnObservatory) {
-    btnObservatory.addEventListener('click', () => startGame('observatory'));
+    btnObservatory.addEventListener('click', openObservationMap);
 }
 
 btnMine.addEventListener('click', () => {
@@ -5376,6 +5837,15 @@ btnMine.addEventListener('click', () => {
 });
 btnTestMap.addEventListener('click', () => startGame('test'));
 btnSkillTree.addEventListener('click', showSkillTree);
+if (btnObservationMapBack) btnObservationMapBack.addEventListener('click', () => {
+    if (observationMapPanel) observationMapPanel.classList.add('hidden');
+    showLobby();
+});
+if (observationMapNodesEl) observationMapNodesEl.addEventListener('click', (event) => {
+    const nodeButton = event.target.closest('[data-node-id]');
+    if (!nodeButton) return;
+    handleObservationNode(nodeButton.dataset.nodeId);
+});
 
 if (btnWeaponSkillTree) btnWeaponSkillTree.addEventListener('click', showWeaponSkillTree);
 if (btnItemSkills) btnItemSkills.addEventListener('click', showWeaponSkillTree);
@@ -5384,7 +5854,7 @@ if (btnWeaponSkillToGame) btnWeaponSkillToGame.addEventListener('click', () => {
     hideWeaponSkillTree();
     startPanel.classList.remove('hidden');
     document.getElementById('item-panel').classList.add('hidden');
-    startGame('normal');
+    startGame('observatory');
 });
 btnShop.addEventListener('click', openShop);
 btnFacility.addEventListener('click', openFacility);
@@ -5400,7 +5870,7 @@ btnSkillToGame.addEventListener('click', () => {
     } else {
         // 로비나 기타 상황에서는 로비로 갔다가 바로 게임 시작 버튼을 누른 효과
         showLobby();
-        startGame('normal');
+        startGame('observatory');
     }
 });
 btnShopBack.addEventListener('click', closeShop);
@@ -5409,21 +5879,28 @@ document.getElementById('btn-mine-lobby').addEventListener('click', () => {
     gameState = 'lobby';
     showLobby();
 });
-btnNextWave.addEventListener('click', nextWave);
-btnClearHome.addEventListener('click', () => { waveClearPanel.classList.add('hidden'); showSkillTree(); });
+btnNextWave.addEventListener('click', () => {
+    if (currentMode === 'observatory') {
+        waveClearPanel.classList.add('hidden');
+        openObservationMap();
+        return;
+    }
+    nextWave();
+});
+btnClearHome.addEventListener('click', () => { waveClearPanel.classList.add('hidden'); openObservationMap(); });
 btnOverHome.addEventListener('click', () => { gameOverPanel.classList.add('hidden'); showSkillTree(); });
-btnRestart.addEventListener('click', () => { gameOverPanel.classList.add('hidden'); startGame('normal'); });
+btnRestart.addEventListener('click', () => { gameOverPanel.classList.add('hidden'); startGame('observatory'); });
 
 // Game Clear Panel buttons
 const btnClearToHome = document.getElementById('btn-clear-to-home');
 const btnClearRestart = document.getElementById('btn-clear-restart');
 if (btnClearToHome) btnClearToHome.addEventListener('click', () => {
     document.getElementById('game-clear-panel').classList.add('hidden');
-    showSkillTree();
+    openObservationMap();
 });
 if (btnClearRestart) btnClearRestart.addEventListener('click', () => {
     document.getElementById('game-clear-panel').classList.add('hidden');
-    startGame('normal');
+    startGame('observatory');
 });
 btnIngameBack.addEventListener('click', () => {
     gameState = 'lobby';
@@ -5695,6 +6172,7 @@ function buyShopItem(key) {
     if (item.currency === 'gold') {
         if (playerGold >= price) {
             playerGold -= price;
+            updateGoldHUD();
             success = true;
         }
     } else if (item.currency === 'shards') {
@@ -5928,6 +6406,50 @@ document.getElementById('qa-add-mine-key').addEventListener('click', () => {
     spawnFloat("MINE KEY +30s", tower.x, tower.y - 60, "#ffd700");
 });
 
+// ── QA: 드랍 박스 강제 생성 ─────────────────────────────────────────
+(function () {
+    const rarities = ['common', 'uncommon', 'rare', 'epic', 'legendary'];
+    rarities.forEach(rarity => {
+        const btn = document.getElementById(`qa-box-${rarity}`);
+        if (!btn) return;
+        btn.addEventListener('click', () => {
+            // 게임 중이 아니면 무시
+            if (gameState !== 'playing') return;
+            const cfg = LOOT_BOX_RARITIES[rarity];
+            const gold = cfg.goldMin + Math.floor(Math.random() * (cfg.goldMax - cfg.goldMin + 1));
+            const xp   = cfg.xpMin  + Math.floor(Math.random() * (cfg.xpMax  - cfg.xpMin  + 1));
+            // 타워 주변 랜덤 위치에 스폰
+            const angle = Math.random() * Math.PI * 2;
+            const dist  = 80 + Math.random() * 120;
+            const sx = tower.x + Math.cos(angle) * dist;
+            const sy = tower.y + Math.sin(angle) * dist;
+            dropItems.push({
+                type: 'loot_box', rarity,
+                x: sx, y: sy,
+                vx: (Math.random() - 0.5) * 60,
+                vy: (Math.random() - 0.5) * 60,
+                radius: 12, life: 12, maxLife: 12,
+                goldReward: gold, xpReward: xp,
+                pulseT: 0, collected: false,
+            });
+        });
+    });
+})();
+
+// QA: 조합 재료 세트 지급
+document.getElementById('qa-give-materials')?.addEventListener('click', () => {
+    addGameInventoryItem('scrap_metal', 20);
+    addGameInventoryItem('crystal_shard', 10);
+    addGameInventoryItem('void_essence', 5);
+    addGameInventoryItem('refined_alloy', 3);
+    addGameInventoryItem('resonance_crystal', 2);
+    // 조합 패널이 열려있으면 갱신
+    if (currentInvTab === 'crafting') {
+        const activeCat = document.querySelector('.craft-cat-btn.active')?.dataset.cat || 'all';
+        renderCraftingPanel(activeCat);
+    }
+});
+
 // Map Scale QA Buttons
 const updateGameScale = (newScale) => {
     currentBaseScale = newScale;
@@ -6040,11 +6562,6 @@ document.getElementById('qa-tab-monster').addEventListener('click', () => {
 function qaSpawnMonster(type) {
     if (gameState !== 'playing') return;
 
-    if (type === 'boss_krawl' || type === 'boss_mother_hive' || type === 'boss_zenith' || type === 'boss_labyrinth') {
-        spawnTargetBoss(type);
-        console.log(`[QA] Boss spawned: ${type}`);
-        return;
-    }
 
     let x, y;
     let offset = 30;
@@ -6135,83 +6652,13 @@ document.getElementById('btn-add-sp').addEventListener('click', () => {
     if (spLabel) spLabel.textContent = `SP: ${getAvailableSP()}`;
 });
 
-// --- Dynamic Skill Tree System ---
-function initDynamicSkillTree() {
-    const globalContainer = document.getElementById('skill-tree-content');
-    const weaponContainer = document.getElementById('weapon-skill-tree-content');
-
-    if (globalContainer) {
-        globalContainer.querySelectorAll('.skill-node').forEach(n => {
-            if (n.id !== 'node-Core') n.remove();
-        });
-    }
-    if (weaponContainer) {
-        weaponContainer.querySelectorAll('.skill-node').forEach(n => {
-            if (n.id !== 'node-WeaponSocket') n.remove();
-        });
-    }
-
-    const skillsToRender = [
-        ...SKILL_TREE_ROOTS,
-        ...(SKILL_TREE_DATA['global'] || []),
-        ...(SKILL_TREE_DATA[equippedWeapon] || [])
-    ];
-
-    const existingCoreNode = globalContainer ? globalContainer.querySelector('#node-Core') : null;
-
-    skillsToRender.forEach(skill => {
-        let node;
-        let createdNew = false;
-
-        if (skill.isRoot && skill.id === 'Core' && existingCoreNode) {
-            node = existingCoreNode;
-        } else {
-            node = document.createElement('div');
-            node.className = 'skill-node';
-            createdNew = true;
-        }
-
-        if (skill.isRoot) node.classList.add(skill.id.toLowerCase());
-        if (skill.isSocket) node.classList.add('socket');
-        
-        node.id = `node-${skill.id}`;
-        node.setAttribute('data-id', skill.id);
-        node.setAttribute('data-x', skill.x);
-        node.setAttribute('data-y', skill.y);
-        node.setAttribute('data-icon', skill.icon || '');
-        node.setAttribute('data-name', skill.name || '');
-        node.setAttribute('data-desc', skill.desc || '');
-        node.setAttribute('data-cost', skill.cost || 0);
-        node.setAttribute('data-max-level', skill.maxLevel || 1);
-        if (skill.req) node.setAttribute('data-req', skill.req);
-        if (skill.reqLevel) node.setAttribute('data-req-level', skill.reqLevel);
-        
-        let weaponType = 'global';
-        if (skill.weapon) weaponType = skill.weapon;
-        else if (SKILL_TREE_DATA[equippedWeapon]?.includes(skill)) weaponType = equippedWeapon;
-        
-        node.setAttribute('data-weapon', weaponType);
-
-        let displayX = skill.x;
-        let displayY = skill.y;
-
-        node.style.left = displayX + 'px';
-        node.style.top = displayY + 'px';
-        node.style.display = 'flex';
-        if (skill.id !== 'Core' || createdNew) {
-            node.innerHTML = skill.icon || '';
-        }
-
+// --- Static Skill Tree System ---
+// 노드는 01_index.html에 정적으로 정의됨. 동적 주입 없음.
+// 리스너는 showSkillTree() 첫 호출 시 한 번만 연결.
+function initSkillTreeListeners() {
+    document.querySelectorAll('#skill-tree-content .skill-node').forEach(node => {
         attachSkillNodeListeners(node);
-
-        if (weaponType === 'global') {
-            if (globalContainer && createdNew) globalContainer.appendChild(node);
-        } else {
-            if (weaponContainer && createdNew) weaponContainer.appendChild(node);
-        }
     });
-
-    setTimeout(drawSkillConnections, 0);
 }
 
 function attachSkillNodeListeners(node) {
@@ -6243,7 +6690,7 @@ function attachSkillNodeListeners(node) {
             weaponSkills[group].push(id);
             showSkillUpEffect(node);
 
-            if (isWeaponSkill) playerGold -= cost;
+            if (isWeaponSkill) { playerGold -= cost; updateGoldHUD(); }
             else spentSP += cost;
 
             saveProgress();
@@ -6252,7 +6699,7 @@ function attachSkillNodeListeners(node) {
         }
     });
 
-    node.addEventListener('mouseenter', () => {
+    node.addEventListener('mouseenter', e => {
         const id = node.getAttribute('data-id');
         const name = node.getAttribute('data-name') || id;
         const desc = node.getAttribute('data-desc') || '';
@@ -6282,11 +6729,23 @@ function attachSkillNodeListeners(node) {
         }
         if (costLabel) costLabel.textContent = `${currentCurrency} / ${cost}`;
         if (costIcon) {
-            costIcon.textContent = isWeaponSkill ? '💰' : '⚡';
-            costIcon.style.color = canAfford ? (isWeaponSkill ? '#ffdd00' : '#44ee44') : '#ff4455';
+            costIcon.textContent = '▲';
+            costIcon.style.color = canAfford ? '#ffcc00' : '#ff4455';
         }
 
-        skillTooltip.classList.remove('hidden');
+        // mouseenter에서 즉시 커서 위치로 배치 (mousemove 기다리지 않음)
+        const tt = skillTooltip;
+        let ix = e.clientX + 2;
+        let iy = e.clientY + 2;
+        if (ix + 240 > window.innerWidth) ix = e.clientX - 242;
+        if (iy + tt.offsetHeight > window.innerHeight) iy = e.clientY - tt.offsetHeight - 2;
+        tt.style.left = ix + 'px';
+        tt.style.top  = iy + 'px';
+
+        // 애니메이션 강제 재시작
+        tt.classList.add('hidden');
+        void tt.offsetWidth;
+        tt.classList.remove('hidden');
     });
 
     node.addEventListener('mouseleave', () => {
@@ -6295,10 +6754,10 @@ function attachSkillNodeListeners(node) {
 
     node.addEventListener('mousemove', e => {
         const tt = skillTooltip;
-        let x = e.clientX + 14;
-        let y = e.clientY - 10;
-        if (x + 240 > window.innerWidth) x = e.clientX - 245;
-        if (y + tt.offsetHeight > window.innerHeight) y = window.innerHeight - tt.offsetHeight - 10;
+        let x = e.clientX + 2;
+        let y = e.clientY + 2;
+        if (x + 240 > window.innerWidth) x = e.clientX - 242;
+        if (y + tt.offsetHeight > window.innerHeight) y = e.clientY - tt.offsetHeight - 2;
         tt.style.left = x + 'px';
         tt.style.top = y + 'px';
     });
@@ -6366,46 +6825,24 @@ function showSkillUpEffect(node) {
 }
 
 function refreshSkillNodes() {
-    // Check if we need to rebuild the tree (triggered on weapon change or first load)
-    const container = document.getElementById('skill-tree-content');
-    if (!container) return;
-    
-    const currentRenderedWeapon = container.getAttribute('data-rendered-weapon');
-    if (currentRenderedWeapon !== equippedWeapon) {
-        initDynamicSkillTree();
-        container.setAttribute('data-rendered-weapon', equippedWeapon || '');
-    }
-
-    // 1. 소켓 업데이트 (무기 장착 상태 표시)
-    refreshWeaponSocketUI();
-
-    document.querySelectorAll('.skill-node').forEach(node => {
+    // 글로벌 스킬트리 노드만 갱신 (정적 HTML 기반, 동적 주입 없음)
+    document.querySelectorAll('#skill-tree-content .skill-node').forEach(node => {
         const id = node.getAttribute('data-id');
-        const weaponType = node.getAttribute('data-weapon');
 
-        // 필터링: 무기 소켓 전용 스킬이 아니면 숨김 (Dynamic Tree에서는 이미 필터링되지만 안전장치)
-        if (weaponType && weaponType !== 'global' && weaponType !== equippedWeapon) {
+        // 선행 조건 레벨 미달 시 숨김
+        const req = node.getAttribute('data-req');
+        const reqLevel = parseInt(node.getAttribute('data-req-level')) || 0;
+        if (req && reqLevel > 0 && getSkillLevel(req) < reqLevel) {
             node.style.display = 'none';
             return;
         }
 
-        // --- Tiered Skill Visibility (data-req-level) ---
-        let req = node.getAttribute('data-req');
-        const reqLevel = parseInt(node.getAttribute('data-req-level')) || 0;
-        if (req && reqLevel > 0) {
-            if (getSkillLevel(req) < reqLevel) {
-                node.style.display = 'none';
-                return;
-            }
-        }
-
+        // 좌표 배치 + 표시
         node.style.display = 'flex';
-        const x = node.getAttribute('data-x');
-        const y = node.getAttribute('data-y');
-        node.style.left = x + 'px';
-        node.style.top = y + 'px';
+        node.style.left = node.getAttribute('data-x') + 'px';
+        node.style.top  = node.getAttribute('data-y') + 'px';
 
-        // 아이콘 및 레벨 뱃지 표시
+        // 아이콘 + 레벨 뱃지 + 상태 클래스
         updateSkillNodeVisuals(node, id);
     });
 
@@ -6467,35 +6904,38 @@ function updateSkillNodeVisuals(node, id) {
                 ? WEAPONS[equippedWeapon].name.toUpperCase()
                 : 'WEAPON';
         }
-
-        if (currentLevel > 0) {
-            node.style.borderColor = '#00ffff';
-            node.style.boxShadow = '0 0 15px rgba(0,255,255,0.4)';
-            node.style.opacity = '1';
-        } else {
-            node.style.borderColor = '#fff';
-            node.style.boxShadow = '0 0 10px rgba(255,255,255,0.2)';
-            node.style.opacity = '1';
-        }
+        node.style.borderColor = '';
+        node.style.boxShadow  = '';
+        node.style.opacity    = '';
+        node.classList.remove('unlocked', 'available', 'locked');
+        node.classList.add('unlocked');
         return;
     }
 
-    let nodeInner = icon;
-    const badgeStyle = "position:absolute;bottom:-8px;right:-12px;font-size:10px;padding:2px 4px;border-radius:4px;font-weight:bold;font-family:'Orbitron',sans-serif;pointer-events:none;";
+    // Core 루트 노드 — #node-Core CSS로 스타일 제어, 상태 클래스 불필요
+    if (id === 'Core') {
+        node.classList.remove('unlocked', 'available', 'locked');
+        node.style.borderColor = '';
+        node.style.boxShadow  = '';
+        node.style.opacity    = '';
+        return;
+    }
+
+    let nodeInner = `<span style="pointer-events:none;">${icon}</span>`;
+    const badgeBase = "position:absolute;bottom:1px;right:2px;font-size:9px;font-weight:bold;font-family:'Orbitron',sans-serif;pointer-events:none;letter-spacing:0;line-height:1;";
 
     if (maxLevel > 1) {
         if (currentLevel >= maxLevel) {
-            nodeInner += `<div style="${badgeStyle}background:rgba(0,0,0,0.8);border:1px solid #0f0;color:#0f0;">MAX</div>`;
+            nodeInner += `<div style="${badgeBase}color:#33ee33;text-shadow:0 0 4px #00cc00;">MAX</div>`;
         } else if (currentLevel > 0) {
-            nodeInner += `<div style="${badgeStyle}background:rgba(0,0,0,0.8);border:1px solid #0ff;color:#0ff;">${currentLevel}/${maxLevel}</div>`;
+            nodeInner += `<div style="${badgeBase}color:#ffcc00;text-shadow:0 0 4px #aa7700;">${currentLevel}/${maxLevel}</div>`;
         } else {
-            nodeInner += `<div style="${badgeStyle}background:rgba(0,0,0,0.8);border:1px solid #555;color:#aaa;">0/${maxLevel}</div>`;
+            nodeInner += `<div style="${badgeBase}color:#666;"> 0/${maxLevel}</div>`;
         }
     } else {
         if (currentLevel > 0) {
             node.classList.add('mastered');
-            // 단일 레벨 스킬도 체크 표시 추가 가능
-            nodeInner += `<div style="${badgeStyle}background:rgba(0,0,0,0.8);border:1px solid #0f0;color:#0f0;">✔</div>`;
+            nodeInner += `<div style="${badgeBase}color:#33ee33;text-shadow:0 0 4px #00cc00;">✔</div>`;
         } else {
             node.classList.remove('mastered');
         }
@@ -6519,30 +6959,23 @@ function updateSkillNodeVisuals(node, id) {
 
     node.innerHTML = nodeInner;
 
-    // Line requirement check colors
-    let req = node.getAttribute('data-req');
-    // Map WeaponSocket back to global logic for individual weapon tree so it highlights correctly
-    if (req === 'WeaponSocket') req = 'Core';
+    // Node state: CSS 클래스 방식 (unlocked / available / locked)
+    node.classList.remove('unlocked', 'available', 'locked');
+    node.style.borderColor = '';
+    node.style.boxShadow  = '';
+    node.style.opacity    = '';
 
+    let req = node.getAttribute('data-req');
+    if (req === 'WeaponSocket') req = 'Core';
     const reqLevel = parseInt(node.getAttribute('data-req-level')) || 0;
+
     if (currentLevel > 0) {
-        node.style.borderColor = '#00ffff';
-        node.style.boxShadow = '0 0 15px rgba(0,255,255,0.4)';
-        node.style.opacity = '1';
+        node.classList.add('unlocked');
     } else {
         let isReqMet = !req || hasSkill(req);
-        if (req === 'Core') isReqMet = true; // For weapon tree root requirement
+        if (req === 'Core') isReqMet = true;
         if (req && reqLevel > 0) isReqMet = getSkillLevel(req) >= reqLevel;
-        
-        if (isReqMet) {
-            node.style.borderColor = '#fff';
-            node.style.boxShadow = '0 0 10px rgba(255,255,255,0.2)';
-            node.style.opacity = '1';
-        } else {
-            node.style.borderColor = '#444';
-            node.style.boxShadow = 'none';
-            node.style.opacity = '0.4';
-        }
+        node.classList.add(isReqMet ? 'available' : 'locked');
     }
 }
 
@@ -6556,13 +6989,12 @@ function updateHUD() {
     if (statValSp) statValSp.textContent = sp;
     const statValGold = document.getElementById('stat-val-gold');
     if (statValGold) statValGold.textContent = playerGold;
-    // HP 바 (허용 최대 적 수치 기반)
+    // 공격력 바 (TowerAtkUp 레벨 기반)
     const statValHp = document.getElementById('stat-val-hp');
     const statBarHp = document.getElementById('stat-bar-hp');
-    let hpLvl = getSkillLevel('HPUp');
-    let maxEnemies = 5 + (hpLvl * 3); // Base 5 + (0~5 * 3) = max 20
-    if (statValHp) statValHp.textContent = maxEnemies;
-    if (statBarHp) statBarHp.style.width = Math.min(100, (maxEnemies / 20) * 100) + '%';
+    const atkLvl = getSkillLevel('TowerAtkUp');
+    if (statValHp) statValHp.textContent = `+${Math.round(atkLvl * 10)}%`;
+    if (statBarHp) statBarHp.style.width = Math.min(100, (atkLvl / 10) * 100) + '%';
     // SP 바 (사용한 SP 기반)
     const statValMp = document.getElementById('stat-val-mp');
     const statBarMp = document.getElementById('stat-bar-mp');
@@ -6682,6 +7114,12 @@ async function loadBalanceData() {
                     }
                 });
             }
+        }
+
+        // 4. Sync Planet Data
+        if (data.planets) {
+            PLANET_DATA = data.planets;
+            console.log('[Balance] Planets loaded:', Object.keys(PLANET_DATA).join(', '));
         }
 
         console.log('[Balance] ✅ Monster balance fully loaded.');
@@ -6810,6 +7248,9 @@ function drawSkillConnections() {
         }
     });
 }
+
+let PLANET_DATA = {};
+let currentPlanet = localStorage.getItem('nodebuster_current_planet') || 'terra';
 
 const WAVE_DATA = [
     { w: 1, interval: 3000, pools: [{ type: 'red_t1', p: 1.0 }] },
@@ -6972,158 +7413,6 @@ function createFloatingText(text, x, y, color, size) {
 }
 
 
-// --- BOSS SPAWNER FACTORY ---
-function spawnTargetBoss(type) {
-    if (type === 'boss_krawl') {
-        const boss = {
-            x: tower.x + 300, y: tower.y, // Start 300px away on the right
-            vx: 0, vy: 0,
-            hp: 2000, maxHp: 2000,
-            radius: 60,
-            type: 'boss_krawl',
-            originalType: 'boss_krawl',
-            baseSpeed: 0, // Movement is handled by orbit
-            // AI States
-            state: 'orbit', // 'orbit', 'laser_charge', 'laser_firing', 'stunned'
-            stateTimer: 0,
-            orbitAngle: 0,
-            orbitRadius: 350,
-            orbitSpeed: 0.5, // rad/sec
-            mineTimer: 2.0,  // Drops a mine every 2 seconds
-            laserLine: null  // To store laser visual collision point
-        };
-        enemies.push(boss);
-        // Play warning text or UI
-        triggerCameraShake(2500, 20); // 2.5s heavy shake
-        waveClearTitle.textContent = "! WARNING ! KRAWL DETECTED !";
-        waveClearTitle.style.color = '#ff4455';
-        document.querySelector('#wave-clear-panel h2').style.display = 'none';
-        document.querySelector('#wave-clear-panel .panel-buttons').style.display = 'none';
-        waveClearPanel.classList.remove('hidden');
-        setTimeout(() => {
-            if (gameState === 'playing') waveClearPanel.classList.add('hidden');
-        }, 3000);
-    } else if (type === 'boss_mother_hive') {
-        const boss = {
-            x: tower.x - 350, y: tower.y, // Start 350px away on the left
-            vx: 0, vy: 0,
-            hp: 3000, maxHp: 3000,
-            radius: 80,
-            type: 'boss_mother_hive',
-            originalType: 'boss_mother_hive',
-            baseSpeed: 10, // Very slow approach towards center
-            // AI States
-            state: 'summoning', // 'summoning', 'sucking', 'nova_firing'
-            stateTimer: 0,
-            summonTimer: 3.0,
-            minionsEaten: 0
-        };
-        enemies.push(boss);
-        triggerCameraShake(2500, 25); // Heavy purple pulse shake
-        waveClearTitle.textContent = "! WARNING ! MOTHER HIVE DETECTED !";
-        waveClearTitle.style.color = '#9370db';
-        document.querySelector('#wave-clear-panel h2').style.display = 'none';
-        document.querySelector('#wave-clear-panel .panel-buttons').style.display = 'none';
-        waveClearPanel.classList.remove('hidden');
-        setTimeout(() => {
-            if (gameState === 'playing') waveClearPanel.classList.add('hidden');
-        }, 3000);
-    } else if (type === 'boss_zenith') {
-        const boss = {
-            x: tower.x + 250, y: tower.y - 250, // Top Right corner
-            vx: 0, vy: 0,
-            hp: 5000, maxHp: 5000,
-            radius: 50,
-            type: 'boss_zenith',
-            originalType: 'boss_zenith',
-            baseSpeed: 0,
-            // AI States
-            state: 'blinking',
-            stateTimer: 2.0, // Blink every 2 seconds
-            hasShield: true,
-            shieldPulse: 0
-        };
-        enemies.push(boss);
-
-        // Spawn 4 reflecting mirrors around the edge of the battle area
-        let dist = 400;
-        let mirrorPositions = [
-            { x: tower.x - dist, y: tower.y - dist, w: 200, h: 20 }, // Top-Left Horiz
-            { x: tower.x + dist - 200, y: tower.y - dist, w: 200, h: 20 }, // Top-Right Horiz
-            { x: tower.x - dist, y: tower.y + dist, w: 200, h: 20 }, // Bottom-Left Horiz
-            { x: tower.x + dist - 200, y: tower.y + dist, w: 200, h: 20 }, // Bottom-Right Horiz
-            { x: tower.x - dist, y: tower.y - dist, w: 20, h: 200 }, // Top-Left Vert
-            { x: tower.x + dist, y: tower.y - dist, w: 20, h: 200 }, // Top-Right Vert
-            { x: tower.x - dist, y: tower.y + dist - 200, w: 20, h: 200 }, // Bottom-Left Vert
-            { x: tower.x + dist, y: tower.y + dist - 200, w: 20, h: 200 } // Bottom-Right Vert
-        ];
-
-        mirrorPositions.forEach(p => {
-            customWalls.push({ x: p.x, y: p.y, width: p.w, height: p.h, type: 'RefractWall', color: '#ff00ff', isZenithMirror: true });
-        });
-
-        triggerCameraShake(3000, 30); // Longest, intense glitch shake
-        waveClearTitle.textContent = "! WARNING ! ZENITH DETECTED !";
-        waveClearTitle.style.color = '#4682b4';
-        document.querySelector('#wave-clear-panel h2').style.display = 'none';
-        document.querySelector('#wave-clear-panel .panel-buttons').style.display = 'none';
-        waveClearPanel.classList.remove('hidden');
-        setTimeout(() => {
-            if (gameState === 'playing') waveClearPanel.classList.add('hidden');
-        }, 3000);
-    } else if (type === 'boss_labyrinth') {
-        const boss = {
-            x: tower.x, y: tower.y - 450, // Starts far top
-            vx: 0, vy: 0,
-            hp: 8000, maxHp: 8000,
-            radius: 40, // Central core radius
-            type: 'boss_labyrinth',
-            originalType: 'boss_labyrinth',
-            baseSpeed: 0,
-            rotation: 0,
-            rotationSpeed: 0.1, // radians per sec
-            state: 'active',
-            pulseTimer: 0,
-            nullifierTimer: 15.0, // Every 15s it casts wall nullifier
-            localWalls: [
-                // Outer Shell Box (400x400)
-                { x: -200, y: -200, w: 400, h: 20 }, // Top
-                { x: -200, y: -180, w: 20, h: 360 }, // Left
-                { x: 180, y: -180, w: 20, h: 360 },  // Right
-                { x: -200, y: 180, w: 160, h: 20 },  // Bottom-Left
-                { x: 40, y: 180, w: 160, h: 20 },    // Bottom-Right (Entrance gap: x=-40 to x=40)
-
-                // Maze Baffles
-                { x: -100, y: 80, w: 200, h: 20 },   // Baffle blocking direct shot from entrance
-                { x: -100, y: -40, w: 20, h: 120 },  // Vertical wall on left
-                { x: 80, y: -40, w: 20, h: 140 },    // Vertical wall on right
-                { x: -200, y: -80, w: 120, h: 20 },  // Horizontal baffle top-left
-                { x: 80, y: -80, w: 120, h: 20 }     // Horizontal baffle top-right
-            ],
-            shieldWalls: [
-                { x: -60, y: -60, w: 120, h: 20 },
-                { x: -60, y: 40, w: 120, h: 20 },
-                { x: -60, y: -40, w: 20, h: 80 },
-                { x: 40, y: -40, w: 20, h: 80 }
-            ],
-            subCoresList: [
-                { x: -150, y: -150, hp: 500, maxHp: 500, radius: 20, active: true },
-                { x: 140, y: -150, hp: 500, maxHp: 500, radius: 20, active: true },
-                { x: 140, y: 140, hp: 500, maxHp: 500, radius: 20, active: true }
-            ]
-        };
-        enemies.push(boss);
-
-        waveClearTitle.textContent = "! THE LABYRINTH CORE !";
-        waveClearTitle.style.color = '#ffd700';
-        document.querySelector('#wave-clear-panel h2').style.display = 'none';
-        document.querySelector('#wave-clear-panel .panel-buttons').style.display = 'none';
-        waveClearPanel.classList.remove('hidden');
-        setTimeout(() => {
-            if (gameState === 'playing') waveClearPanel.classList.add('hidden');
-        }, 3000);
-    }
-}
 
 // Tower Setup with Shop Upgrades
 function createTower() {
@@ -7133,7 +7422,7 @@ function createTower() {
     let shopHpBonus = (shopUpgrades.maxHpUp || 0) * 20;
 
     let obsHpBonus = (currentMode === 'observatory') ? getObsHpBonus() : 0;
-    targetMaxHp = 100 + (hpLvl * 50) + shopHpBonus + obsHpBonus;
+    targetMaxHp = 10 + (hpLvl * 50) + shopHpBonus + obsHpBonus;
 
     tower = {
         x: canvas.width / 2,
@@ -7209,6 +7498,9 @@ let tower = {
     radius: 30,
     hp: 100,
     maxHp: 100,
+    shield: 0,
+    maxShield: 0,
+    shieldRegenLock: 0,
     pulse: 1.0,
     fireTimer: 0,
     maxFireTimer: 800,
@@ -7216,7 +7508,11 @@ let tower = {
     autoWeaponSlots: [null, null], // Added missing slots
     xp: 0,
     maxXp: 50,
-    level: 1
+    level: 1,
+    isRepairing: false,
+    repairTimer: 0,
+    repairDuration: 0,
+    repairLockHp: 0
 };
 try {
     const savedTowerState = JSON.parse(localStorage.getItem('nodebuster_obs_tower_state') || '{}');
@@ -7299,6 +7595,29 @@ const OBS_SOCKET_NODES = [
     { id: 'emergencyPower',  name: '비상 전원',     desc: '타워 HP 30% 이하 시 발사 간격 -20%',               cost: 15, effect: { lowHpFireMult: 0.8 } }
 ];
 
+function formatTowerItemStatLine(stats) {
+    const labels = {
+        repairTimeReduce: 'Repair -',
+        shieldHpAdd: 'Shield +',
+        shieldRegen: 'Shield Regen +',
+        maxHpAdd: 'HP +',
+        regenAdd: 'Regen +',
+        rangeMult: 'Range +',
+        damageMult: 'Damage +',
+        attackSpeedMult: 'Fire +',
+        goldMult: 'Gold +'
+    };
+    return Object.entries(stats || {})
+        .map(([key, value]) => {
+            const label = labels[key] || key;
+            if (key === 'repairTimeReduce' || key === 'rangeMult' || key === 'damageMult' || key === 'attackSpeedMult' || key === 'goldMult') {
+                return `${label}${Math.round(value * 100)}%`;
+            }
+            return `${label}${Number(value).toFixed(0)}`;
+        })
+        .join(' / ');
+}
+
 function getObsWeaponLevel(weaponId) {
     return obsWeaponLevels[weaponId] || 1;
 }
@@ -7370,8 +7689,7 @@ function saveObsEnhancement() {
 }
 
 function refreshCurrencyDisplays() {
-    const goldText = document.getElementById('gold-text');
-    if (goldText) goldText.textContent = `GOLD: ${playerGold}`;
+    updateGoldHUD();
     const shopGold = document.getElementById('shop-gold-display');
     if (shopGold) shopGold.textContent = playerGold;
     if (obsShardCountLabel) obsShardCountLabel.textContent = `✦ ${playerEternityShards}`;
@@ -7398,19 +7716,32 @@ const obsUpgradeList = document.getElementById('obs-upgrade-list');
 const obsShardCountLabel = document.getElementById('obs-shard-count');
 
 if (btnObsItems) btnObsItems.addEventListener('click', () => {
-    obsUpgradePanel.classList.remove('hidden');
-    renderObsUpgrades();
+    const willOpen = obsUpgradePanel.classList.contains('hidden');
+    obsUpgradePanel.classList.toggle('hidden');
+    if (willOpen) renderObsUpgrades();
 });
 
 if (btnCloseObsUpgrades) btnCloseObsUpgrades.addEventListener('click', () => {
     obsUpgradePanel.classList.add('hidden');
 });
 
+// --- 스킬트리 효과 합산 헬퍼 ---
+function getSkillTreeEffect(type) {
+    let total = 0;
+    const skills = SKILL_TREE_DATA['global'] || [];
+    for (const s of skills) {
+        if (s.effect && s.effect.type === type) {
+            total += getSkillLevel(s.id) * s.effect.value;
+        }
+    }
+    return total;
+}
+
 // --- Stat Multipliers for Observatory ---
 function getObsAtkMult() {
     if (currentMode !== 'observatory') return 1.0;
     const level = obsTowerSkills.T_ATK || 0;
-    return 1.0 + (level * 0.15); // +15% per level
+    return 1.0 + (level * 0.15) + getSkillTreeEffect('atkMult');
 }
 
 function getObsSpeedMult() {
@@ -7429,13 +7760,13 @@ function getObsFireMult() {
 function getObsHpBonus() {
     if (currentMode !== 'observatory') return 0;
     const level = obsTowerSkills.T_HP || 0;
-    return level * 50; // +50 HP per level
+    return level * 50;
 }
 
 function checkObsCrit() {
     if (currentMode !== 'observatory') return { isCrit: false, mult: 1.0 };
     const level = obsTowerSkills.T_CRIT || 0;
-    const chance = level * 0.05; // 5% chance per level
+    const chance = (level * 0.05) + getSkillTreeEffect('critBonus');
     if (Math.random() < chance) {
         return { isCrit: true, mult: 2.0 }; // 2x damage
     }
@@ -7450,8 +7781,9 @@ const obsTabs = document.querySelectorAll('.obs-tab');
 let currentObsTab = 'status';
 
 if (btnObsTowerInfo) btnObsTowerInfo.addEventListener('click', () => {
-    obsTowerPanel.classList.remove('hidden');
-    renderObsTowerTab(currentObsTab);
+    const willOpen = obsTowerPanel.classList.contains('hidden');
+    obsTowerPanel.classList.toggle('hidden');
+    if (willOpen) renderObsTowerTab(currentObsTab);
 });
 
 if (btnCloseObsTower) btnCloseObsTower.addEventListener('click', () => {
@@ -7479,6 +7811,10 @@ function renderObsTowerTab(tab) {
                     <div style="color:#00ffff; font-size:1.2rem; font-weight:bold;">${tower.maxHp}</div>
                 </div>
                 <div style="background:rgba(255,255,255,0.05); padding:15px; border-radius:8px;">
+                    <div style="color:#aaa; font-size:0.7rem; margin-bottom:5px;">SHIELD</div>
+                    <div style="color:#66ddff; font-size:1.2rem; font-weight:bold;">${Math.ceil(tower.shield || 0)} / ${tower.maxShield || 0}</div>
+                </div>
+                <div style="background:rgba(255,255,255,0.05); padding:15px; border-radius:8px;">
                     <div style="color:#aaa; font-size:0.7rem; margin-bottom:5px;">CURRENT WEAPON</div>
                     <div style="color:#ffd700; font-size:0.9rem; font-weight:bold;">${WEAPONS[obsEquippedWeapon]?.name || 'N/A'}</div>
                 </div>
@@ -7489,6 +7825,14 @@ function renderObsTowerTab(tab) {
                 <div style="background:rgba(255,255,255,0.05); padding:15px; border-radius:8px;">
                     <div style="color:#aaa; font-size:0.7rem; margin-bottom:5px;">TOWER LEVEL</div>
                     <div style="color:#00ffff; font-size:1.2rem; font-weight:bold;">LV.${tower.level}</div>
+                </div>
+                <div style="background:rgba(255,255,255,0.05); padding:15px; border-radius:8px;">
+                    <div style="color:#aaa; font-size:0.7rem; margin-bottom:5px;">REPAIR TIME</div>
+                    <div style="color:#ffcc66; font-size:1.2rem; font-weight:bold;">${getObservatoryRepairDuration().toFixed(1)}s</div>
+                </div>
+                <div style="background:rgba(255,255,255,0.05); padding:15px; border-radius:8px;">
+                    <div style="color:#aaa; font-size:0.7rem; margin-bottom:5px;">SYSTEM STATE</div>
+                    <div style="color:${tower.isRepairing ? '#ff9966' : '#8dffcc'}; font-size:0.95rem; font-weight:bold;">${tower.isRepairing ? 'REPAIRING' : 'ONLINE'}</div>
                 </div>
             </div>
             <div style="margin-top:15px; background:rgba(255,255,255,0.05); padding:15px; border-radius:8px;">
@@ -7569,6 +7913,7 @@ function renderObsTowerTab(tab) {
                 <div style="font-size:1.5rem; margin-bottom:8px;">📦</div>
                 <div style="font-size:0.7rem; font-weight:bold; color:${gradeInfo.color};">${item.name}</div>
                 <div style="font-size:0.6rem; color:#888; margin-top:5px;">${item.slot.toUpperCase()}</div>
+                <div style="font-size:0.55rem; color:#7fb8c9; margin-top:6px;">${formatTowerItemStatLine(item.stats)}</div>
             `;
             itemEl.addEventListener('click', () => {
                 equippedTowerItems[item.slot] = item;
@@ -8028,12 +8373,12 @@ window.addEventListener('keydown', e => {
         if (e.key === '5') placeWall('AmpWall', '#00ffff');
         else if (e.key === '6') placeWall('RefractWall', '#ff00ff');
         else if (e.key === '7') placeWall('SludgeWall', '#00ff00');
-        else if (e.key === '1') isAttackMode = !isAttackMode;
+        else if (e.key === '1' && !isManualWeaponInputDisabled()) isAttackMode = !isAttackMode;
     }
 });
 
 window.addEventListener('mousedown', e => {
-    if (gameState === 'playing' && ultimateReady && e.button === 0) {
+    if (gameState === 'playing' && !isManualWeaponInputDisabled() && ultimateReady && e.button === 0) {
         // Prevent normal charge if ultimate is fired
         isCharging = false;
         for (let i = 0; i < 10; i++) {
@@ -8113,6 +8458,7 @@ function startGame(mode = 'normal') {
     if (gameOverPanel) gameOverPanel.classList.add('hidden');
     if (waveClearPanel) waveClearPanel.classList.add('hidden');
     if (ingameHud) ingameHud.classList.remove('hidden');
+    updateGoldHUD(); // 골드 HUD 즉시 표시
 
     // Ensure mode-specific HUDs are hidden first
     if (mineHud) mineHud.classList.add('hidden');
@@ -8131,13 +8477,16 @@ function startGame(mode = 'normal') {
     document.getElementById('gauges-hud').style.display = '';
     document.getElementById('obs-tower-xp-hud').style.display = 'none';
     document.getElementById('obs-tower-xp-hud').classList.add('hidden');
+    document.getElementById('wave-gauge-wrapper').style.display = 'flex';
+    document.getElementById('danger-gauge-wrapper').style.display = 'flex';
     document.getElementById('wave-gauge').style.display = 'flex';
     document.getElementById('danger-gauge').style.display = 'flex';
 
     if (currentMode === 'test') {
         waveText.textContent = `WAVE: TEST MAP (2x Size)`;
         document.getElementById('wave-gauge').style.display = 'none'; // hide wave progression in test
-    } else if (currentMode === 'mine') {
+    }
+    if (currentMode === 'mine') {
         waveText.textContent = '';
         // 광산 모드 전용 HUD 숨기기 (기존 맵 요소)
         // document.getElementById('score-text').style.display = 'none'; // HUD Removed
@@ -8156,7 +8505,10 @@ function startGame(mode = 'normal') {
         if (mineNodesEl) mineNodesEl.textContent = '0';
     } else if (currentMode === 'observatory') {
         waveText.textContent = `DIMENSIONAL OBSERVATORY`;
-        document.getElementById('wave-gauge').style.display = 'flex';
+        document.getElementById('wave-gauge-wrapper').style.display = 'none';
+        document.getElementById('danger-gauge-wrapper').style.display = 'none';
+        document.getElementById('wave-gauge').style.display = 'none';
+        document.getElementById('danger-gauge').style.display = 'none';
         document.getElementById('obs-tower-xp-hud').style.display = 'block';
         document.getElementById('obs-tower-xp-hud').classList.remove('hidden');
         wave = 1;
@@ -8186,12 +8538,7 @@ function startGame(mode = 'normal') {
     updateGaugesUI(); // UI 강제 초기화 (빈 게이지 상태)
 
     // Mode Specific Setup
-    if (currentMode === 'boss_krawl' || currentMode === 'boss_mother_hive' || currentMode === 'boss_zenith') {
-        // Spawn boss manually soon
-        setTimeout(() => {
-            spawnTargetBoss(currentMode);
-        }, 1000); // 1s delay for dramatic effect
-    } else if (currentMode === 'mine') {
+    if (currentMode === 'mine') {
         // Guarantee a core mineral node at the very start so the player can start extracting immediately
         setTimeout(() => {
             spawnAnomalyEnemy('mineral_node', tower.x, tower.y - 200, Math.PI / 2, 0);
@@ -8199,8 +8546,7 @@ function startGame(mode = 'normal') {
     }
 
     // scoreText.textContent = `Score: ${score}`; // HUD Removed
-    const goldText = document.getElementById('gold-text');
-    if (goldText) goldText.textContent = `GOLD: ${playerGold}`;
+    updateGoldHUD();
 
     // Wave start updates manually since some modes override
     if (currentMode === 'normal') updateIngameLevelUI();
@@ -8210,6 +8556,12 @@ function startGame(mode = 'normal') {
     
     updateTowerStats(); // Initial stat calculation
     tower.hp = tower.maxHp; // Refill HP at start
+    tower.shield = tower.maxShield;
+    tower.shieldRegenLock = 0;
+    tower.isRepairing = false;
+    tower.repairTimer = 0;
+    tower.repairDuration = 0;
+    tower.repairLockHp = 0;
     tower.fireTimer = 0;
     lastTime = performance.now(); // dt 폭증 방지
     nextSpawnTime = lastTime;
@@ -8219,6 +8571,10 @@ function startGame(mode = 'normal') {
 
 function gameOver(reason) {
     gameState = 'gameOver';
+    // 흔들림 즉시 초기화 — gameOver 이후 cameraShakeTime이 감소되지 않으므로 직접 0으로 설정
+    cameraShakeTime = 0;
+    cameraShakeIntensity = 0;
+    canvas.style.transform = '';
     try { if (finalXpValEl) finalXpValEl.textContent = score; } catch (e) { }
 
     // Set panel text based on defeat reason
@@ -8233,6 +8589,7 @@ function gameOver(reason) {
     if (waveClearPanel) waveClearPanel.classList.add('hidden');
     if (gameOverPanel) gameOverPanel.classList.remove('hidden');
     if (ingameHud) ingameHud.classList.add('hidden');
+    closeGameInventory();
 }
 
 // ── Game Clear (Wave 10 boss defeated) ────────────────────────────
@@ -8242,6 +8599,7 @@ function showGameClear() {
     // Hide HUDs
     if (waveClearPanel) waveClearPanel.classList.add('hidden');
     if (ingameHud) ingameHud.classList.add('hidden');
+    closeGameInventory();
     const bossHud = document.getElementById('boss-hud');
     if (bossHud) bossHud.classList.add('hidden');
 
@@ -8291,6 +8649,7 @@ function endMineSession() {
     gameState = 'mineResult';
 
     ingameHud.classList.add('hidden');
+    closeGameInventory();
     if (mineHud) mineHud.classList.add('hidden');
 
     const lvCfg = MINE_LEVELS[selectedMineLevel] || MINE_LEVELS[1];
@@ -8525,8 +8884,7 @@ function updateFacility(dt) {
     });
 
     if (goldEarnedThisFrame > 0 && isFacilityMode) {
-        const goldText = document.getElementById('gold-text');
-        if (goldText) goldText.textContent = `GOLD: ${playerGold}`;
+        updateGoldHUD();
     }
 
     if (uiNeedsUpdate && isFacilityMode) {
@@ -8758,6 +9116,29 @@ function applyDamageToEnemy(enemy, dmg, opts) {
     if (!enemy || enemy.dead) return;
     const wasAlive = !enemy.dead;
     enemy.hp -= dmg;
+
+    // ── 피격 모션 ───────────────────────────────────────────────
+    if (wasAlive && dmg > 0) {
+        enemy.hitFlash  = performance.now();   // 흰색 플래시
+        enemy.hitScale  = 1.28;                // 순간 확대 → 수축
+        // 피격 스파크 파티클
+        const sparks = Math.min(5, 2 + Math.floor(dmg));
+        for (let i = 0; i < sparks; i++) {
+            const a = Math.random() * Math.PI * 2;
+            const spd = 70 + Math.random() * 90;
+            particles.push({
+                x: enemy.x + Math.cos(a) * enemy.radius * 0.6,
+                y: enemy.y + Math.sin(a) * enemy.radius * 0.6,
+                vx: Math.cos(a) * spd, vy: Math.sin(a) * spd,
+                life: 0.28 + Math.random() * 0.15,
+                size: 2 + Math.random() * 2.5,
+                color: '#ffffff',
+                type: 'sparkle'
+            });
+        }
+    }
+    // ────────────────────────────────────────────────────────────
+
     if (enemy.hp <= 0 && wasAlive) {
         enemy.dead = true;
         // Grade A Storm Arc death discharge
@@ -9036,7 +9417,7 @@ function gameLoop(timestamp) {
         const tStats = getEquippedItemStats();
         let finalRegen = regenLvl + tStats.regenAdd;
 
-        if (finalRegen > 0 && tower.hp < tower.maxHp) {
+        if (finalRegen > 0 && tower.hp < tower.maxHp && !tower.isRepairing) {
             tower.regenTimer += dt;
             if (tower.regenTimer >= 5.0) { // Every 5 seconds
                 tower.regenTimer = 0;
@@ -9059,54 +9440,71 @@ function gameLoop(timestamp) {
 
         // Observatory auto-targeting must happen before weapon update so auto-fire starts immediately.
         if (currentMode === 'observatory') {
-            isAttackMode = true;
-
-            const repairLvl = observatoryUpgrades.autoRepair || 0;
-            if (repairLvl > 0) {
-                if (typeof this._repairAccum === 'undefined') this._repairAccum = 0;
-                this._repairAccum += dt * (repairLvl * 0.5);
-                if (this._repairAccum >= 1) {
-                    const heal = Math.floor(this._repairAccum);
-                    tower.hp = Math.min(tower.maxHp, tower.hp + heal);
-                    this._repairAccum -= heal;
+            if (tower.isRepairing) {
+                tower.repairTimer = Math.max(0, tower.repairTimer - dt);
+                if (tower.repairTimer <= 0) {
+                    finishObservatoryRepair();
+                } else {
+                    observatoryTarget = null;
+                    isAttackMode = false;
+                    updateObservatoryTowerHUD();
                 }
-            }
-
-            const regenLvlObs = obsTowerSkills.T_REGEN || 0;
-            if (regenLvlObs > 0) {
-                if (typeof this._obsRegenAccum === 'undefined') this._obsRegenAccum = 0;
-                this._obsRegenAccum += dt * (regenLvlObs * 0.25);
-                if (this._obsRegenAccum >= 1) {
-                    const heal = Math.floor(this._obsRegenAccum);
-                    tower.hp = Math.min(tower.maxHp, tower.hp + heal);
-                    this._obsRegenAccum -= heal;
-                }
-            }
-
-            const obsWeapon = WEAPONS[obsEquippedWeapon];
-            const searchRange = obsWeapon?.obsRange || 500;
-            const target = findNearestEnemy(tower.x, tower.y, searchRange);
-
-            if (target) {
-                if (!observatoryTarget || observatoryTarget !== target) {
-                    addObservatoryLog("NEW TARGET ACQUIRED");
-                }
-
-                const pivotLvl = observatoryUpgrades.pivotSpeed || 0;
-                const trackingWeight = 0.1 + (pivotLvl * 0.15);
-                gameMouseX += (target.x - gameMouseX) * trackingWeight;
-                gameMouseY += (target.y - gameMouseY) * trackingWeight;
-                observatoryTarget = target;
             } else {
-                observatoryTarget = null;
+                if (tower.maxShield > 0) {
+                    tower.shieldRegenLock = Math.max(0, (tower.shieldRegenLock || 0) - dt);
+                    const shieldRegen = Math.max(0, getEquippedItemStats().shieldRegen || 0);
+                    if (shieldRegen > 0 && tower.shieldRegenLock <= 0 && tower.shield < tower.maxShield) {
+                        tower.shield = Math.min(tower.maxShield, tower.shield + shieldRegen * dt);
+                    }
+                }
                 isAttackMode = false;
+
+                const repairLvl = observatoryUpgrades.autoRepair || 0;
+                const skillRegenBoost = 1 + getSkillTreeEffect('regenMult');
+                if (repairLvl > 0) {
+                    if (typeof this._repairAccum === 'undefined') this._repairAccum = 0;
+                    this._repairAccum += dt * (repairLvl * 0.5 * skillRegenBoost);
+                    if (this._repairAccum >= 1) {
+                        const heal = Math.floor(this._repairAccum);
+                        tower.hp = Math.min(tower.maxHp, tower.hp + heal);
+                        this._repairAccum -= heal;
+                    }
+                }
+
+                const regenLvlObs = obsTowerSkills.T_REGEN || 0;
+                if (regenLvlObs > 0) {
+                    if (typeof this._obsRegenAccum === 'undefined') this._obsRegenAccum = 0;
+                    this._obsRegenAccum += dt * (regenLvlObs * 0.25 * skillRegenBoost);
+                    if (this._obsRegenAccum >= 1) {
+                        const heal = Math.floor(this._obsRegenAccum);
+                        tower.hp = Math.min(tower.maxHp, tower.hp + heal);
+                        this._obsRegenAccum -= heal;
+                    }
+                }
+
+                const obsWeapon = WEAPONS[obsEquippedWeapon];
+                const searchRange = obsWeapon?.obsRange || 500;
+                const target = findNearestEnemy(tower.x, tower.y, searchRange);
+
+                if (target) {
+                    if (!observatoryTarget || observatoryTarget !== target) {
+                        addObservatoryLog("NEW TARGET ACQUIRED");
+                    }
+
+                    const pivotLvl = observatoryUpgrades.pivotSpeed || 0;
+                    const trackingWeight = 0.1 + (pivotLvl * 0.15);
+                    gameMouseX += (target.x - gameMouseX) * trackingWeight;
+                    gameMouseY += (target.y - gameMouseY) * trackingWeight;
+                    observatoryTarget = target;
+                    isAttackMode = true;
+                } else {
+                    observatoryTarget = null;
+                    isAttackMode = false;
+                }
             }
+            updateObservatoryTowerHUD();
         }
 
-        // Boss Update
-        if (isBossFight && currentBoss) {
-            currentBoss.update(dt);
-        }
 
         if (isHovering && hasSkill('Ultimate1')) {
             if (!ultimateReady) {
@@ -9153,7 +9551,7 @@ function gameLoop(timestamp) {
                 // No target - stop charging if necessary
                 if (isCharging) isCharging = false;
             }
-        } else {
+        } else if (currentMode !== 'observatory') {
             // Normal Mode - Update current weapon
             let wp = WEAPONS[equippedWeapon];
             if (wp && wp.onUpdate) {
@@ -9190,16 +9588,21 @@ function gameLoop(timestamp) {
         }
 
         // Global Auto-Weapon Update
-        updateAutoWeapons(dt);
+        if (currentMode !== 'observatory') {
+            updateAutoWeapons(dt);
+        }
 
         // Weapon Update Logic
-        const activeWeaponId = getActiveTowerWeaponId();
-        if (WEAPONS[activeWeaponId] && WEAPONS[activeWeaponId].onUpdate) {
-            let count = currentMode === 'observatory' ? 1 : getBulletCount();
-            let aimX = (currentMode === 'mine' && tower.mineAimX !== undefined) ? tower.mineAimX : gameMouseX;
-            let aimY = (currentMode === 'mine' && tower.mineAimY !== undefined) ? tower.mineAimY : gameMouseY;
-            let angleToMouse = Math.atan2(aimY - tower.y, aimX - tower.x);
-            WEAPONS[activeWeaponId].onUpdate(dt, angleToMouse, count);
+        if (!isDimensionMode) {
+            const activeWeaponId = getActiveTowerWeaponId();
+            const canUpdateWeapon = !(currentMode === 'observatory' && tower.isRepairing);
+            if (canUpdateWeapon && WEAPONS[activeWeaponId] && WEAPONS[activeWeaponId].onUpdate) {
+                let count = currentMode === 'observatory' ? 1 : getBulletCount();
+                let aimX = (currentMode === 'mine' && tower.mineAimX !== undefined) ? tower.mineAimX : gameMouseX;
+                let aimY = (currentMode === 'mine' && tower.mineAimY !== undefined) ? tower.mineAimY : gameMouseY;
+                let angleToMouse = Math.atan2(aimY - tower.y, aimX - tower.x);
+                WEAPONS[activeWeaponId].onUpdate(dt, angleToMouse, count);
+            }
         }
 
         // Smoothly return pulse and hitFlash to 1.0 / 0
@@ -9247,43 +9650,6 @@ function gameLoop(timestamp) {
                     }
                 });
 
-                // Boss Core Collision - Always solid if the boss exists
-                const bRef = (isBossFight && currentBoss) ? currentBoss : null;
-                if (bRef) {
-                    bRef.cores.forEach((c, idx) => {
-                        if (b.active === false || !currentBoss) return; // Case: Just defeated in this frame's loop
-
-                        let cx, cy;
-                        let effectiveRadius = c.radius + (c.pulse || 0) + b.radius;
-
-                        if (bRef.type === 'glitch_sensor') {
-                            cx = c.x; cy = c.y;
-                        } else {
-                            const currentAngle = c.angle + (bRef.rotation || 0);
-                            const recoilX = Math.cos(currentAngle) * (c.recoil || 0);
-                            const recoilY = Math.sin(currentAngle) * (c.recoil || 0);
-                            cx = tower.x + Math.cos(currentAngle) * bRef.currentRadius + recoilX;
-                            cy = tower.y + Math.sin(currentAngle) * bRef.currentRadius + recoilY;
-                        }
-                        let dist = Math.hypot(cx - b.x, cy - b.y);
-                        if (dist < effectiveRadius) {
-                            bRef.onHit(idx, b.x, b.y);
-                            b.active = false;
-                            b.life = 0;
-                        }
-                    });
-
-                    // [REVISED] Boss Boundary Blocking - Prevent bullets from piercing *through* the boss
-                    if (b.active !== false && !bRef.type && currentBoss && bRef.state !== 'cooldown') {
-                        const distToCenter = Math.hypot(tower.x - b.x, tower.y - b.y);
-                        // 보스 코어가 있는 궤도(currentRadius)를 벗어나려고 할 때 소멸 (관통 방지)
-                        if (distToCenter > bRef.currentRadius) {
-                            b.active = false;
-                            b.life = 0;
-                            particles.push({ x: b.x, y: b.y, vx: -b.vx * 0.2, vy: -b.vy * 0.2, life: 0.3, size: 3, color: '#00ffff', type: 'sparkle' });
-                        }
-                    }
-                }
 
                 // Map Boundary Collision
                 if (mapBoundary && mapBoundary.isActive && b.active !== false) {
@@ -9487,7 +9853,7 @@ function gameLoop(timestamp) {
             }
         });
 
-        if (gameState === 'playing' && timestamp > nextSpawnTime && !isTestMode && !currentMode.startsWith('boss_') && !isBossFight) {
+        if (gameState === 'playing' && timestamp > nextSpawnTime && !isTestMode) {
             let config = getCurrentWaveConfig();
 
             let side = Math.floor(Math.random() * 4);
@@ -9582,54 +9948,8 @@ function gameLoop(timestamp) {
             nextSpawnTime = timestamp + config.interval + intervalModifier;
 
             // Game Over Condition: Dynamic Max Enemies based on HPUp skill (same rules as updateGaugesUI)
-            if (!isTestMode && gameState === 'playing' && currentMode === 'normal') {
-                let hpLvl = getSkillLevel('HPUp');
-                let maxEnemies = 5 + (hpLvl * 3); // 0:5, 1:8, 2:11, ...
-                let currentDanger = getDangerCount();
-                if (currentDanger >= maxEnemies) {
-                    gameOver(`GAME OVER! Too many nodes (${maxEnemies}+) survived.`);
-                    render();
-                    return;
-                }
-            }
         }
 
-        // --- Periodic Special Box Spawning (Static Location) ---
-        if (gameState === 'playing' && timestamp > nextSpecialBoxSpawnTime && !isTestMode && currentMode === 'normal' && !isBossFight) {
-            if (nextSpecialBoxSpawnTime === 0) {
-                nextSpecialBoxSpawnTime = timestamp + 5000; // First box spawns after 5 seconds
-            } else {
-                const currentBoxConfig = getBoxConfigAtWave(wave);
-                // Check spawn chance
-                if (Math.random() < (currentBoxConfig.spawnChance || 1.0)) {
-                    const randomType = pickWeightedBox(wave);
-
-                    const hw = virtualWidth / 2;
-                    const hh = virtualHeight / 2;
-                    const cx = canvas.width / 2;
-                    const cy = canvas.height / 2;
-
-                    // Random position within 70% of the interior map to ensure visibility and tower spacing
-                    const spawnX = (cx - hw * 0.7) + Math.random() * (virtualWidth * 0.7);
-                    const spawnY = (cy - hh * 0.7) + Math.random() * (virtualHeight * 0.7);
-
-                    // Spawn as stationary (vx=0, vy=0 handled in spawnAnomalyEnemy)
-                    spawnAnomalyEnemy(randomType, spawnX, spawnY, 0, 0);
-
-                    console.log(`[EVENT] Special box spawned: ${randomType} at ${Math.round(spawnX)}, ${Math.round(spawnY)}`);
-
-                    // Visual spawn effect
-                    portals.push({
-                        x: spawnX, y: spawnY,
-                        life: 1.0,
-                        radius: 10, maxRadius: 60,
-                        color: BOX_THEMES[randomType]?.color || '#fff',
-                        persistent: false
-                    });
-                }
-                nextSpecialBoxSpawnTime = timestamp + (currentBoxConfig.spawnInterval || 30000);
-            }
-        }
 
 
 
@@ -9643,6 +9963,8 @@ function gameLoop(timestamp) {
         });
 
         enemies.forEach((e, i) => {
+            // 죽음 모션 중인 적: 타이머만 감소, AI/이동 스킵
+            if (e.dead) { if (e.deathAnimTime > 0) e.deathAnimTime -= dt; return; }
             // -- Status Effects --
             if (e.stunTime > 0) { e.stunTime -= dt; return; }
 
@@ -9716,48 +10038,8 @@ function gameLoop(timestamp) {
                 }
             }
             else if (e.type === 'scavenger') {
-                if (currentMode !== 'normal') {
-                    e.vx = Math.cos(e.angleToCenter) * e.baseSpeed;
-                    e.vy = Math.sin(e.angleToCenter) * e.baseSpeed;
-                } else {
-                    const tier = typeof e.scavengerTier === 'number' ? e.scavengerTier : Math.max(0, Math.min(18, wave - 3));
-                    const stacks = Math.min(12, e.scavengerStacks || 0);
-                    const chaseSpeed = 46 + tier * 20 + stacks * 9;
-                    const detectR = 185 + tier * 16;
-
-                    let nearest = null, nd = Infinity;
-                    for (const it of dropItems) {
-                        if (it.collected) continue;
-                        if (it.type !== 'gold' && it.type !== 'xp' && it.type !== 'eternity_shard') continue;
-                        const d = Math.hypot(it.x - e.x, it.y - e.y);
-                        if (d < nd) { nd = d; nearest = it; }
-                    }
-                    if (nearest && nd < detectR) {
-                        const a = Math.atan2(nearest.y - e.y, nearest.x - e.x);
-                        e.vx = Math.cos(a) * chaseSpeed;
-                        e.vy = Math.sin(a) * chaseSpeed;
-                        const eatDist = e.radius + (nearest.radius || 7) + 6;
-                        if (nd < eatDist) {
-                            nearest.collected = true;
-                            e.scavengerStacks = Math.min(12, (e.scavengerStacks || 0) + 1);
-                            particles.push({
-                                x: nearest.x, y: nearest.y - 14, vx: 0, vy: -35, life: 1.1, size: 5,
-                                color: '#ff6644', type: 'goldtext', text: 'LOST LOOT'
-                            });
-                            for (let p = 0; p < 10; p++) {
-                                particles.push({
-                                    x: nearest.x, y: nearest.y,
-                                    vx: (Math.random() - 0.5) * 160, vy: (Math.random() - 0.5) * 160,
-                                    life: 0.55, size: 3, color: Math.random() > 0.5 ? '#ffd700' : '#00ffff', type: 'sparkle'
-                                });
-                            }
-                        }
-                    } else {
-                        const wander = e.baseSpeed * 0.55;
-                        e.vx = Math.cos(e.angleToCenter) * wander;
-                        e.vy = Math.sin(e.angleToCenter) * wander;
-                    }
-                }
+                e.vx = Math.cos(e.angleToCenter) * e.baseSpeed;
+                e.vy = Math.sin(e.angleToCenter) * e.baseSpeed;
             }
             // Anomaly specific logic
             if (e.type === 'blinker') {
@@ -10203,6 +10485,9 @@ function gameLoop(timestamp) {
                 // NO return here so it can be destroyed by bullets
             }
 
+            // hitScale 감쇠 (피격 순간 1.28 → 1.0, dt 기반)
+            if (e.hitScale > 1) e.hitScale = Math.max(1, e.hitScale - dt * 7);
+
             // Base movement
             if (e.slowTimer > 0) {
                 e.slowTimer -= dt;
@@ -10222,13 +10507,39 @@ function gameLoop(timestamp) {
 
                 if (distToTower < collisionRadius) {
                     if (!e.collidedWithTower) {
-                        towerDangerPenalty++;
+                        if (currentMode === 'observatory') {
+                            const collisionDamage = Math.max(8, Math.round((e.maxHp || 1) * 0.9));
+                            let remainingDamage = collisionDamage;
+                            if ((tower.shield || 0) > 0) {
+                                const absorbed = Math.min(tower.shield, remainingDamage);
+                                tower.shield = Math.max(0, tower.shield - absorbed);
+                                remainingDamage -= absorbed;
+                                tower.shieldRegenLock = 3.5;
+                                createFloatingText(tower.x, tower.y - 58, `-${absorbed} SHIELD`, "#66ddff");
+                            }
+                            if (remainingDamage > 0) {
+                                tower.hp = Math.max(0, tower.hp - remainingDamage);
+                                createFloatingText(tower.x, tower.y - 40, `-${remainingDamage} HP`, "#ff8844");
+                            }
+                            if (tower.hp <= 0 && !tower.isRepairing) {
+                                if (hasSkill('EmergencyRepair')) {
+                                    startObservatoryRepair();
+                                } else {
+                                    gameOver('status code 401: health reached zero');
+                                }
+                            }
+                            updateObservatoryTowerHUD();
+                        } else {
+                            towerDangerPenalty++;
+                        }
                         e.collidedWithTower = true;
 
                         // Trigger Tower Hit Effect
                         tower.hitFlash = 1.0;
                         tower.pulse = 1.3;
-                        createFloatingText(tower.x, tower.y - 40, "DANGER +1", "#ff4444");
+                        if (currentMode !== 'observatory') {
+                            createFloatingText(tower.x, tower.y - 40, "DANGER +1", "#ff4444");
+                        }
                         triggerCameraShake(300, 10);
 
                         // Hit particles
@@ -10756,7 +11067,7 @@ function gameLoop(timestamp) {
 
         // Final cleanup of dead objects
         bullets = bullets.filter(b => b.active !== false);
-        enemies = enemies.filter(e => !e.dead);
+        enemies = enemies.filter(e => !e.dead || e.deathAnimTime > 0);
         // Update particles
         particles.forEach(p => {
             p.x += p.vx * dt;
@@ -10777,6 +11088,8 @@ function gameLoop(timestamp) {
             item.vx *= 0.95;
             item.vy *= 0.95;
             item.life -= dt;
+            // 랜덤 박스 펄스 타이머
+            if (item.type === 'loot_box') item.pulseT = (item.pulseT || 0) + dt;
 
             // Bounce off map boundaries
             let hw = virtualWidth / 2;
@@ -10819,8 +11132,7 @@ function gameLoop(timestamp) {
                         playerGold += item.value;
                         qaTotalGold += item.value;
                         waveGoldGain += item.value; // Track gold for wave summary
-                        const goldText = document.getElementById('gold-text');
-                        if (goldText) goldText.textContent = `GOLD: ${playerGold}`;
+                        updateGoldHUD();
                         // In mine mode: the manually collected gold also adds to the mine session counter
                         if (currentMode === 'mine') {
                             mineGold += item.value;
@@ -10891,6 +11203,20 @@ function gameLoop(timestamp) {
                     } else if (item.type === 'jewel_box') {
                         openJewelBox();
                         for (let i = 0; i < 20; i++) particles.push({ x: item.x, y: item.y, vx: (Math.random() - 0.5) * 150, vy: (Math.random() - 0.5) * 150, life: 1.0, size: 6, color: '#ff00ff', type: 'sparkle' });
+                    } else if (item.type === 'loot_box') {
+                        // 상자를 인벤토리에 추가 (개봉은 인벤토리에서)
+                        const invItemId = 'loot_box_' + item.rarity;
+                        const cfg2 = LOOT_BOX_RARITIES[item.rarity] || LOOT_BOX_RARITIES.common;
+                        const added = addGameInventoryItem(invItemId, 1);
+                        const col2 = cfg2.glow;
+                        // 수집 파티클
+                        for (let i = 0; i < 10; i++) {
+                            const a = Math.random() * Math.PI * 2;
+                            particles.push({ x: item.x, y: item.y, vx: Math.cos(a) * (80 + Math.random() * 120), vy: Math.sin(a) * (80 + Math.random() * 120), life: 0.6, size: 3 + Math.random() * 3, color: col2, type: 'sparkle' });
+                        }
+                        particles.push({ x: item.x, y: item.y - 12, vx: 0, vy: -65, life: 1.1,
+                            size: 12, color: col2, type: 'goldtext',
+                            text: added ? `📦 ${cfg2.label} 획득!` : `📦 인벤 가득!` });
                     } else if (item.type === 'mine_timer') {
                         if (currentMode === 'mine') {
                             mineTimeLeft += item.value;
@@ -11007,8 +11333,8 @@ function gameLoop(timestamp) {
             updateGaugesUI();
 
             // Observatory Mode Logic: Auto-target nearest enemy
-            if (currentMode === 'observatory') {
-                isAttackMode = true; // Force auto-fire
+            if (false && currentMode === 'observatory') {
+                isAttackMode = false;
 
                 // --- Auto Repair Upgrade ---
                 const repairLvl = observatoryUpgrades.autoRepair || 0;
@@ -11094,7 +11420,7 @@ function render() {
     ctx.clearRect(0, 0, canvas.width, canvas.height);
 
     try {
-        if (cameraShakeTime > 0) {
+        if (cameraShakeTime > 0 && gameState === 'playing') {
             let sx = (Math.random() - 0.5) * cameraShakeIntensity;
             let sy = (Math.random() - 0.5) * cameraShakeIntensity;
             canvas.style.transform = `translate(${sx}px, ${sy}px)`;
@@ -11125,10 +11451,6 @@ function render() {
         ctx.scale(safeScale, safeScale);
         ctx.translate(-tower.x, -tower.y);
 
-        // Draw Boss
-        if (isBossFight && currentBoss) {
-            currentBoss.draw(ctx);
-        }
 
         // Draw Playing Area Grid
         let hw = virtualWidth / 2;
@@ -11186,6 +11508,10 @@ function render() {
         ctx.strokeStyle = '#0ff';
         ctx.lineWidth = 3;
 
+        if (tower.isRepairing) {
+            ctx.strokeStyle = '#ffb347';
+        }
+
         // Change base color to match full charge
         if (isCharging && currentChargeRatio >= 1 && equippedWeapon === 'chargingBow') {
             ctx.strokeStyle = '#ffcc00';
@@ -11201,6 +11527,65 @@ function render() {
         }
 
         ctx.beginPath(); ctx.arc(tower.x + baseRx, tower.y + baseRy, tower.radius * tower.pulse, 0, Math.PI * 2); ctx.stroke();
+
+        if ((tower.maxShield || 0) > 0) {
+            const shieldRatio = Math.max(0, Math.min(1, (tower.shield || 0) / Math.max(1, tower.maxShield || 1)));
+            if (shieldRatio > 0) {
+                ctx.save();
+                ctx.strokeStyle = `rgba(102, 221, 255, ${0.35 + shieldRatio * 0.45})`;
+                ctx.shadowBlur = 16;
+                ctx.shadowColor = '#66ddff';
+                ctx.lineWidth = 2.5 + shieldRatio;
+                ctx.beginPath();
+                ctx.arc(tower.x + baseRx, tower.y + baseRy, tower.radius + 6 + Math.sin(performance.now() / 240) * 1.5, 0, Math.PI * 2);
+                ctx.stroke();
+                ctx.restore();
+            }
+        }
+
+        if (tower.isRepairing) {
+            const repairProgress = tower.repairDuration > 0
+                ? Math.max(0, Math.min(1, 1 - (tower.repairTimer / tower.repairDuration)))
+                : 0;
+            const repairPulse = 0.75 + Math.sin(performance.now() / 180) * 0.08;
+            const repairAngle = performance.now() / 500;
+
+            ctx.save();
+
+            ctx.beginPath();
+            ctx.arc(tower.x + baseRx, tower.y + baseRy, tower.radius * 0.72 * repairPulse, 0, Math.PI * 2);
+            ctx.fillStyle = `rgba(255, 180, 90, ${0.18 + repairProgress * 0.25})`;
+            ctx.fill();
+
+            ctx.strokeStyle = 'rgba(255, 184, 71, 0.9)';
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            ctx.arc(tower.x + baseRx, tower.y + baseRy, tower.radius + 8, repairAngle, repairAngle + Math.PI * 1.2);
+            ctx.stroke();
+
+            ctx.strokeStyle = 'rgba(255, 230, 140, 0.85)';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.arc(tower.x + baseRx, tower.y + baseRy, tower.radius + 15, -repairAngle * 1.3, -repairAngle * 1.3 + Math.PI * 0.9);
+            ctx.stroke();
+
+            for (let i = 0; i < 3; i++) {
+                const a = repairAngle * (i % 2 === 0 ? 1 : -1) + (i * (Math.PI * 2 / 3));
+                const px = tower.x + baseRx + Math.cos(a) * (tower.radius + 12);
+                const py = tower.y + baseRy + Math.sin(a) * (tower.radius + 12);
+                ctx.beginPath();
+                ctx.arc(px, py, 3 + repairProgress * 1.5, 0, Math.PI * 2);
+                ctx.fillStyle = i === 1 ? '#fff1a6' : '#ff9f43';
+                ctx.fill();
+            }
+
+            ctx.font = 'bold 11px Orbitron';
+            ctx.textAlign = 'center';
+            ctx.fillStyle = '#ffcc66';
+            ctx.fillText('REPAIR', tower.x + baseRx, tower.y + baseRy - tower.radius - 22);
+
+            ctx.restore();
+        }
 
         // Tower Hit Visual Flash
         if (tower.hitFlash > 0) {
@@ -11380,6 +11765,31 @@ function render() {
         // Glowing Hollow Enemies (Fixed: No shadowBlur to avoid invisibility)
         enemies.forEach(e => {
             ctx.save();
+
+            // ── 죽음 모션 (아크 파편 4개, 0.3초) ──────────────────────────
+            if (e.dead) {
+                if (e.deathAnimTime > 0) {
+                    const dur = 0.30;
+                    const progress = 1 - e.deathAnimTime / dur;          // 0→1
+                    const r = (e.deathInitR || e.radius) * (1 + progress * 0.7); // 1x→1.7x
+                    const alpha = Math.max(0, 1 - progress) * 0.8;       // 1→0
+                    const segCount = 4;
+                    const segArc = (Math.PI * 2 / segCount) * 0.55;      // ~60° 세그먼트
+                    const rot = progress * 0.9;                           // 미세 회전
+                    ctx.globalAlpha = alpha;
+                    ctx.strokeStyle = e.outlineColor || e.color || '#ff4444';
+                    ctx.lineWidth = 2.5;
+                    for (let i = 0; i < segCount; i++) {
+                        const sa = (Math.PI * 2 / segCount) * i + rot;
+                        ctx.beginPath();
+                        ctx.arc(e.x, e.y, r, sa, sa + segArc);
+                        ctx.stroke();
+                    }
+                }
+                ctx.restore();
+                return;
+            }
+            // ── End 죽음 모션 ──────────────────────────────────────────────
 
             // ── Custom Mine Enemy Rendering ──────────────────────────────
             if (e.isMineEnemy && !e.dead) {
@@ -11973,9 +12383,12 @@ function render() {
                 } else {
                     let currentHp = Math.max(0, e.hp);
                     let maxHp = e.maxHp || 1;
-                    let baseFlashing = e.hitFlash && (performance.now() - e.hitFlash < 100);
+                    const _now = performance.now();
+                    let baseFlashing = e.hitFlash && (_now - e.hitFlash < 100);
+                    const _scaledR = e.radius * (e.hitScale || 1);
                     ctx.fillStyle = baseFlashing ? '#ffffff' : (e.color || 'rgba(255, 0, 60, 0.2)');
                     ctx.strokeStyle = baseFlashing ? '#ffffff' : (e.outlineColor || '#ff003c');
+                    if (baseFlashing) { ctx.shadowBlur = 18; ctx.shadowColor = '#ffffff'; }
                     if (maxHp >= 5 && (e.type.startsWith('boss') || e.type.includes('guardian'))) {
                         ctx.lineWidth = 3; ctx.beginPath();
                         let coreDrawRadius = Math.max(10, e.radius - 28);
@@ -11996,13 +12409,15 @@ function render() {
                         ctx.fillStyle = '#00ff88'; ctx.fillRect(bX, bY, bW * (currentHp / maxHp), bH);
                     } else {
                         ctx.lineWidth = 3; ctx.beginPath();
-                        let baseCoreRadius = Math.max(8, e.radius - (maxHp * 6));
-                        // 변경: 빈칸 없이 꽉 찬 반투명으로 만들기 위해 e.radius 사용
+                        const _sr = _scaledR;   // hitScale 반영 반지름
+                        let baseCoreRadius = Math.max(8, _sr - (maxHp * 6));
                         ctx.arc(e.x, e.y, baseCoreRadius + 6, 0, Math.PI * 2); ctx.fill();
                         for (let i = 0; i < currentHp; i++) {
                             ctx.beginPath(); ctx.arc(e.x, e.y, baseCoreRadius + (i + 1) * 6, 0, Math.PI * 2); ctx.stroke();
                         }
                     }
+                    // 피격 glow 초기화
+                    if (baseFlashing) { ctx.shadowBlur = 0; ctx.shadowColor = 'transparent'; }
                 }
             }
 
@@ -12076,6 +12491,83 @@ function render() {
             ctx.save();
             ctx.translate(item.x, item.y);
             if (item.life < 3) ctx.globalAlpha = Math.abs(Math.sin(performance.now() / 50));
+
+            // ── 랜덤 드랍 박스 ──────────────────────────────────────────
+            if (item.type === 'loot_box') {
+                const cfg = LOOT_BOX_RARITIES[item.rarity] || LOOT_BOX_RARITIES.common;
+                const t = item.pulseT || 0;
+                const pulse = Math.sin(t * 3.5) * 0.5 + 0.5; // 0~1 부드러운 펄스
+                const r = item.radius;
+
+                // 소멸 직전 깜빡임 (마지막 3초)
+                if (item.life < 3) ctx.globalAlpha = 0.4 + pulse * 0.6;
+
+                // 외부 글로우 (legendary · epic은 더 크게)
+                const glowR = r * (item.rarity === 'legendary' ? 3.2 : item.rarity === 'epic' ? 2.8 : 2.2);
+                const grd = ctx.createRadialGradient(0, 0, r * 0.4, 0, 0, glowR);
+                grd.addColorStop(0, cfg.glow + 'aa');
+                grd.addColorStop(1, cfg.glow + '00');
+                ctx.fillStyle = grd;
+                ctx.beginPath(); ctx.arc(0, 0, glowR, 0, Math.PI * 2); ctx.fill();
+
+                // 박스 몸통 (사다리꼴 느낌의 사각형)
+                const hw = r, hh = r * 0.85;
+                ctx.shadowBlur = 12 + pulse * 8;
+                ctx.shadowColor = cfg.glow;
+
+                // 몸통
+                ctx.fillStyle = cfg.color;
+                ctx.strokeStyle = cfg.rim;
+                ctx.lineWidth = 1.8;
+                ctx.beginPath();
+                ctx.roundRect(-hw, -hh * 0.4, hw * 2, hh * 1.4, 3);
+                ctx.fill(); ctx.stroke();
+
+                // 뚜껑 (위쪽 약간 작은 직사각형)
+                ctx.fillStyle = cfg.rim;
+                ctx.strokeStyle = cfg.color;
+                ctx.lineWidth = 1.2;
+                ctx.beginPath();
+                ctx.roundRect(-hw * 0.9, -hh, hw * 1.8, hh * 0.7, 2);
+                ctx.fill(); ctx.stroke();
+
+                // 중앙 리본 선 (수평)
+                ctx.strokeStyle = cfg.rim + 'cc';
+                ctx.lineWidth = 1.8;
+                ctx.beginPath();
+                ctx.moveTo(-hw, -hh * 0.05); ctx.lineTo(hw, -hh * 0.05);
+                ctx.stroke();
+
+                // 반짝이는 별 (희귀도 아이콘 대신 심플 도트)
+                const dotR = r * 0.28;
+                ctx.fillStyle = `rgba(255,255,255,${0.6 + pulse * 0.4})`;
+                ctx.shadowBlur = 6; ctx.shadowColor = '#fff';
+                ctx.beginPath(); ctx.arc(0, hh * 0.35, dotR, 0, Math.PI * 2); ctx.fill();
+                ctx.shadowBlur = 0;
+
+                // legendary: 추가 별 2개
+                if (item.rarity === 'legendary') {
+                    ctx.fillStyle = `rgba(255,220,50,${0.7 + pulse * 0.3})`;
+                    ctx.beginPath(); ctx.arc(-hw * 0.5, hh * 0.35, dotR * 0.7, 0, Math.PI * 2); ctx.fill();
+                    ctx.beginPath(); ctx.arc( hw * 0.5, hh * 0.35, dotR * 0.7, 0, Math.PI * 2); ctx.fill();
+                }
+
+                // 희귀도 레이블 (rare 이상만 표시, 박스 아래쪽)
+                if (item.rarity !== 'common') {
+                    ctx.globalAlpha *= (0.7 + pulse * 0.3);
+                    ctx.font = `bold ${r * 0.7}px 'Orbitron', sans-serif`;
+                    ctx.textAlign = 'center';
+                    ctx.textBaseline = 'top';
+                    ctx.fillStyle = cfg.glow;
+                    ctx.shadowBlur = 4; ctx.shadowColor = cfg.glow;
+                    ctx.fillText(cfg.label, 0, hh * 1.1);
+                    ctx.shadowBlur = 0;
+                }
+
+                ctx.restore();
+                return;
+            }
+            // ── 기존 아이템 타입들 ────────────────────────────────────
             if (item.type === 'gold') {
                 ctx.fillStyle = '#ffaa00'; ctx.strokeStyle = '#fff'; ctx.lineWidth = 1;
                 ctx.beginPath(); ctx.arc(0, 0, item.radius, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
@@ -12254,6 +12746,7 @@ document.getElementById('btn-upgrade-weapon').addEventListener('click', () => {
 
     if (info.currency === 'gold' && playerGold >= info.cost) {
         playerGold -= info.cost;
+        updateGoldHUD();
         canUpgrade = true;
     } else if (info.currency === 'shards' && playerEternityShards >= info.cost) {
         playerEternityShards -= info.cost;
@@ -12623,33 +13116,6 @@ document.querySelectorAll('.item-slot').forEach(slot => {
         });
     });
 
-    // --- WAVE JUMP SECTION ---
-    const waveSection = document.createElement('div');
-    waveSection.style.cssText = 'margin-top:8px;padding-top:8px;border-top:1px solid #333;';
-    waveSection.innerHTML = `
-        <div style="font-family:Orbitron,monospace;font-size:10px;color:#ff0055;margin-bottom:4px;text-align:center;">??? ??? (SKIP)</div>
-        <div style="display:flex;gap:4px;justify-content:center;">
-            <button id="qa-jump-w10" style="
-                font-family:Orbitron,monospace;font-size:10px;padding:4px 10px;
-                border:1px solid #ff0055;background:rgba(255,0,85,0.1);
-                color:#ff0055;cursor:pointer;border-radius:3px;"
-            >BOSS (W10)</button>
-        </div>
-    `;
-    qaPanel.appendChild(waveSection);
-
-    document.getElementById('qa-jump-w10').addEventListener('click', () => {
-        // Clear everything and force trigger boss
-        enemies = [];
-        bullets = [];
-        particles = [];
-        waveNum = 10;
-        gameState = 'playing';
-        isBossFight = true;
-        currentBoss = null;
-        triggerBossEntrance(10);
-        console.log(`[QA] Skipping to Wave 10 Boss Fight`);
-    });
 
     // --- PLAYER LEVEL SECTION ---
     const lvSection = document.createElement('div');
@@ -12697,48 +13163,6 @@ let jewelGrid = document.getElementById('jewel-inventory-grid');
 let jewelDetail = document.getElementById('jewel-detail-info');
 let selectedJewelId = null; // Selection state for click-to-socket
 
-// --- Boss HUD System ---
-function initBossHUD(name, hp, maxHp) {
-    const hud = document.getElementById('boss-hud');
-    const nameEl = document.getElementById('boss-name');
-    if (!hud || !nameEl) return;
-    nameEl.textContent = name.toUpperCase();
-    hud.classList.remove('hidden');
-    updateBossHUD(hp, maxHp);
-}
-
-function updateBossHUD(hp, max) {
-    const hud = document.getElementById('boss-hud');
-    const fill = document.getElementById('boss-hp-bar');
-    const text = document.getElementById('boss-hp-text');
-
-    if (fill) {
-        const ratio = Math.max(0, (hp / max) * 100);
-        fill.style.width = ratio + '%';
-
-        // Show HP like "5 / 5"
-        if (text) {
-            text.textContent = `HP: ${hp} / ${max}`;
-        }
-
-        // VISUAL FEEDBACK: HUD Shake and White Flash
-        if (hud) {
-            hud.classList.remove('hud-hit-shake');
-            void hud.offsetWidth; // Trigger reflow
-            hud.classList.add('hud-hit-shake');
-        }
-
-        fill.classList.remove('hp-bar-flash');
-        void fill.offsetWidth; // Trigger reflow
-        fill.classList.add('hp-bar-flash');
-        setTimeout(() => fill.classList.remove('hp-bar-flash'), 100);
-    }
-}
-
-function hideBossHUD() {
-    const hud = document.getElementById('boss-hud');
-    if (hud) hud.classList.add('hidden');
-}
 
 if (btnToJewels) {
     btnToJewels.addEventListener('click', () => {
