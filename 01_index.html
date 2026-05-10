@@ -3,9 +3,12 @@
 
 <head>
     <meta charset="UTF-8">
+    <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+    <meta http-equiv="Pragma" content="no-cache">
+    <meta http-equiv="Expires" content="0">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=0, viewport-fit=cover">
     <title>Nodebuster Web - Special Walls Edition</title>
-    <link rel="stylesheet" href="01_style.css?v=10">
+    <link rel="stylesheet" href="01_style.css?v=23">
 </head>
 
 <body>
@@ -35,8 +38,8 @@
 
         <!-- Lobby / Start Panel -->
         <div id="start-panel" class="panel">
-            <h1 class="neon-title">NODEBUSTER</h1>
-            <p class="subtitle">SPECIAL WALLS EDITION</p>
+            <h1 class="neon-title">OBSERVATION MAP</h1>
+            <p class="subtitle">NODE ROUTE EDITION</p>
             <button id="btn-start" class="neon-button">게임 시작</button>
             <button id="btn-skill-tree" class="neon-button secondary" style="margin-top:10px;">글로벌 스킬</button>
 
@@ -64,19 +67,28 @@
                 style="margin-top:10px; border-color:#00ff88; color:#00ff88; text-shadow: 0 0 5px #00ff88;">연구소</button>
         </div>
 
+        <div id="observation-map-panel" class="panel hidden observation-map-panel">
+            <h1 class="neon-title" style="font-size:2.1rem;">OBSERVATION MAP</h1>
+            <div id="planet-selector" style="display:flex;gap:8px;justify-content:center;margin-bottom:10px;"></div>
+            <p class="subtitle">SELECT AN OBSERVATION NODE</p>
+            <div id="observation-map-nodes" class="observation-map-canvas"></div>
+            <div id="observation-map-tooltip" class="observation-map-tooltip hidden"></div>
+            <button id="btn-observation-map-back" class="neon-button secondary">로비로</button>
+        </div>
+
         <!-- Skill Tree Panel (RPG Style) -->
         <div id="skill-panel" class="panel hidden"
             style="width:92%;height:88%;padding:0;overflow:hidden;display:flex;flex-direction:row;border-radius:4px;border:3px solid #2a2a3a;background:#0a0a12;">
 
             <!-- Left Stat Panel -->
             <div id="skill-stat-panel">
-                <div class="skill-stat-header">스킬 업그레이드</div>
+                <div class="skill-stat-header">UPGRADES</div>
                 <div class="skill-stat-row">
-                    <span class="skill-stat-icon" style="color:#ff4455;">♥</span>
+                    <span class="skill-stat-icon" style="color:#ff7733;">🔥</span>
                     <div class="skill-stat-bar-wrap">
-                        <div class="skill-stat-bar" id="stat-bar-hp" style="background:#c0392b;width:0%;"></div>
+                        <div class="skill-stat-bar" id="stat-bar-hp" style="background:#cc4400;width:0%;"></div>
                     </div>
-                    <span class="skill-stat-val" id="stat-val-hp" style="color:#ff4455;">0</span>
+                    <span class="skill-stat-val" id="stat-val-hp" style="color:#ff7733;font-size:9px;">+0%</span>
                 </div>
                 <div class="skill-stat-row">
                     <span class="skill-stat-icon" style="color:#cc66ff;">✦</span>
@@ -113,16 +125,39 @@
                     <svg id="skill-tree-svg"
                         style="position:absolute;top:0;left:0;pointer-events:none;width:3000px;height:3000px;"></svg>
 
-                    <!-- Central Weapon Socket -->
-                                        <!-- Core Node (SP Origin) -->
+                    <!-- Core Node (루트) -->
                     <div class="skill-node" id="node-Core" data-weapon="global" data-id="Core" data-cost="0"
-                        data-x="1500" data-y="1500" data-icon="🔮"
-                        data-name="코어 (근원)" data-desc="스킬 트리의 근원입니다. 기본적으로 활성화되어 있습니다."
-                        data-max-level="1" style="z-index: 40 !important;">🔮</div>
+                        data-x="1500" data-y="1500" data-icon="⚛️"
+                        data-name="CORE" data-desc="스킬 트리의 근원입니다. 기본적으로 활성화되어 있습니다."
+                        data-max-level="1">⚛️</div>
 
-                    <!-- Auto Blaster Skills / Left Branch -->
-                    <!-- Skill Nodes (Generated dynamically via JS) -->
-                    <!-- Nodes will be injected here -->
+                    <!-- 공격력 강화 (위) -->
+                    <div class="skill-node" id="node-TowerAtkUp" data-weapon="global" data-id="TowerAtkUp"
+                        data-cost="1" data-x="1500" data-y="1350" data-req="Core"
+                        data-icon="🔥" data-name="공격력 강화"
+                        data-desc="관측맵 타워 무기의 데미지가 레벨당 +10% 증가합니다."
+                        data-max-level="10">🔥</div>
+
+                    <!-- 경험치 증폭 (좌) -->
+                    <div class="skill-node" id="node-XpUp" data-weapon="global" data-id="XpUp"
+                        data-cost="1" data-x="1350" data-y="1500" data-req="Core"
+                        data-icon="✨" data-name="경험치 증폭"
+                        data-desc="관측맵 전투에서 획득하는 경험치가 레벨당 +10% 증가합니다."
+                        data-max-level="10">✨</div>
+
+                    <!-- 수리 시간 단축 (아래) -->
+                    <div class="skill-node" id="node-TowerRepairUp" data-weapon="global" data-id="TowerRepairUp"
+                        data-cost="1" data-x="1500" data-y="1650" data-req="Core"
+                        data-icon="🛠️" data-name="수리 시간 단축"
+                        data-desc="체력 회복 속도(자가 수리)가 레벨당 +15% 증가합니다."
+                        data-max-level="10">🛠️</div>
+
+                    <!-- 정확도 향상 (우) -->
+                    <div class="skill-node" id="node-TowerAccUp" data-weapon="global" data-id="TowerAccUp"
+                        data-cost="1" data-x="1650" data-y="1500" data-req="Core"
+                        data-icon="🎯" data-name="정확도 향상"
+                        data-desc="치명타 확률이 레벨당 +3% 증가합니다."
+                        data-max-level="10">🎯</div>
                 </div>
             </div>
 
@@ -150,7 +185,7 @@
                 <div id="sk-tip-desc">설명이 여기에 표시됩니다.</div>
                 <div id="sk-tip-level">Lv. 0 / 1</div>
                 <div id="sk-tip-cost-row">
-                    <span class="sk-tip-cost-icon">SP</span>
+                    <span class="sk-tip-cost-icon">▲</span>
                     <div id="sk-tip-cost-bar-wrap">
                         <div id="sk-tip-cost-bar"></div>
                         <span id="sk-tip-cost-label">0 / 0</span>
@@ -239,6 +274,9 @@
         <div id="ingame-hud" class="hidden">
             <div id="wave-text">웨이브: 1</div>
 
+            <!-- 좌측 상단 골드 HUD -->
+            <div id="gold-hud">💰 <span id="gold-hud-amount">0</span></div>
+
             <!-- 좌측 레벨/경험치 패널 -->
             <div id="ingame-level-panel">
                 <div class="ingame-level-row">레벨 <span id="ingame-level">1</span></div>
@@ -263,7 +301,7 @@
 
             <!-- 차원 관측소 업그레이드 패널 -->
             <div id="obs-upgrade-panel" class="panel hidden" 
-                style="position:absolute; top:50%; left:200px; transform:translateY(-50%); width:320px; background:rgba(10,10,20,0.95); border:2px solid #cc66ff; box-shadow:0 0 20px rgba(204,102,255,0.3); border-radius:8px; padding:20px; z-index:1000; pointer-events:auto;">
+                style="position:absolute; top:82%; left:200px; transform:translateY(-50%); width:320px; background:rgba(10,10,20,0.95); border:2px solid #cc66ff; box-shadow:0 0 20px rgba(204,102,255,0.3); border-radius:8px; padding:20px; z-index:1000; pointer-events:auto;">
                 <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid #cc66ff; padding-bottom:10px; margin-bottom:15px;">
                     <h3 style="margin:0; color:#cc66ff; font-family:'Orbitron',sans-serif; font-size:1.1rem; letter-spacing:1px;">차원 공방</h3>
                     <button id="btn-close-obs-upgrades" style="background:none; border:none; color:#cc66ff; cursor:pointer; font-size:1.2rem;">×</button>
@@ -310,14 +348,14 @@
                     </div>
                 </div>
 
-                <div class="gauge-wrapper">
+                <div id="wave-gauge-wrapper" class="gauge-wrapper">
                     <div class="gauge-label">웨이브 진행 (처치 수)</div>
                     <div id="wave-gauge" class="gauge continuous-gauge">
                         <div id="wave-fill" class="gauge-fill wave-fill-color"></div>
                         <span id="wave-text-gauge" class="gauge-text">0 / 10</span>
                     </div>
                 </div>
-                <div class="gauge-wrapper">
+                <div id="danger-gauge-wrapper" class="gauge-wrapper">
                     <div class="gauge-label" title="Aggressive enemies only. Static boxes and nodes do not count.">패배 위험도 (생존 적 수)</div>
                     <div id="danger-gauge" class="gauge continuous-gauge">
                         <div id="danger-fill" class="gauge-fill"></div>
@@ -327,6 +365,22 @@
             </div>
 
             <div id="obs-tower-xp-hud" class="hidden">
+                <div class="obs-tower-xp-header">
+                    <span id="obs-tower-hp-label">TOWER HP</span>
+                    <span id="obs-tower-hp-text">100 / 100</span>
+                </div>
+                <div class="obs-tower-xp-bar obs-tower-hp-bar">
+                    <div id="obs-tower-hp-fill" class="obs-tower-hp-fill"></div>
+                </div>
+                <div id="obs-repair-status" class="obs-repair-status hidden">
+                    <div class="obs-repair-status-row">
+                        <span id="obs-repair-label">SYSTEM STABLE</span>
+                        <span id="obs-repair-time">0.0s</span>
+                    </div>
+                    <div class="obs-tower-xp-bar obs-repair-progress-bar">
+                        <div id="obs-repair-progress-fill" class="obs-repair-progress-fill"></div>
+                    </div>
+                </div>
                 <div class="obs-tower-xp-header">
                     <span id="obs-tower-level-label">TOWER LV.1</span>
                     <span id="obs-tower-xp-text">0 / 50 XP</span>
@@ -339,7 +393,82 @@
             <button id="btn-ingame-back" class="neon-button"
                 style="position:absolute;top:20px;right:20px;margin:0;padding:5px 15px;font-size:0.8rem;border-color:#00ffff;color:#00ffff;box-shadow:0 0 5px #00ffff;pointer-events:auto;">&lt;
                 BACK TO MENU</button>
+
+            <!-- 우측 인벤토리 토글 버튼 -->
+            <button id="btn-game-inventory" title="인벤토리"
+                style="position:absolute;top:62px;right:20px;margin:0;width:40px;height:40px;padding:0;font-size:1.3rem;background:rgba(0,0,0,0.75);border:1px solid rgba(0,255,255,0.35);color:#00ffff;border-radius:6px;cursor:pointer;pointer-events:auto;display:flex;align-items:center;justify-content:center;box-shadow:0 0 6px rgba(0,255,255,0.25);">🎒</button>
         </div> <!-- End of ingame-hud -->
+
+        <!-- 게임 인벤토리 + 조합 패널 (캔버스 오른쪽으로 슬라이드) -->
+        <div id="game-inventory-panel">
+            <!-- 헤더 -->
+            <div class="game-inv-header">
+                <span id="game-panel-title">🎒 인벤토리</span>
+                <button id="btn-game-inv-close" title="닫기">✕</button>
+            </div>
+
+            <!-- 탭 버튼 -->
+            <div class="game-inv-tabs">
+                <button class="game-inv-tab active" id="tab-inventory">🎒 인벤</button>
+                <button class="game-inv-tab" id="tab-crafting">🔨 조합</button>
+            </div>
+
+            <!-- ─ 인벤토리 탭 콘텐츠 ─ -->
+            <div id="game-inv-content-inv" class="game-inv-content" style="display:flex;">
+                <div class="game-inv-slots-count" id="game-inv-slots-count">0 / 20</div>
+                <div class="game-inv-grid" id="game-inv-grid">
+                    <!-- slots rendered by JS -->
+                </div>
+                <div class="game-inv-footer">
+                    <span id="game-inv-footer-hint">슬롯을 클릭하면 아이템 정보가 표시됩니다</span>
+                </div>
+                <div id="game-inv-tooltip" class="game-inv-tooltip hidden"></div>
+            </div>
+
+            <!-- ─ 조합 탭 콘텐츠 ─ -->
+            <div id="game-inv-content-craft" class="game-inv-content" style="display:none;">
+                <!-- 카테고리 필터 -->
+                <div class="craft-category-tabs">
+                    <button class="craft-cat-btn active" data-cat="all">전체</button>
+                    <button class="craft-cat-btn" data-cat="material">재료</button>
+                    <button class="craft-cat-btn" data-cat="consumable">소모품</button>
+                    <button class="craft-cat-btn" data-cat="equipment">장비</button>
+                </div>
+                <!-- 레시피 목록 (스크롤) -->
+                <div id="craft-recipe-list" class="craft-recipe-list">
+                    <!-- rendered by JS -->
+                </div>
+            </div>
+
+            <!-- ─ 상자 개봉 오버레이 (JS로 제어) ─ -->
+            <div id="box-open-overlay" class="hidden">
+                <div class="box-open-overlay-bg" id="box-open-overlay-bg"></div>
+
+                <!-- Phase 1: 상자 열기 애니메이션 -->
+                <div id="box-anim-stage" class="box-anim-stage">
+                    <div id="box-anim-wrap" class="box-anim-wrap">
+                        <div id="box-lid-el" class="box-lid-el">
+                            <div class="box-ribbon-top"></div>
+                        </div>
+                        <div id="box-body-el" class="box-body-el">
+                            <div class="box-ribbon-body"></div>
+                            <div class="box-shine"></div>
+                        </div>
+                    </div>
+                    <div id="box-sparks" class="box-sparks"></div>
+                </div>
+
+                <!-- Phase 2: 보상 카드 -->
+                <div id="box-open-card" class="box-open-card" style="display:none;">
+                    <div class="box-open-rarity-badge" id="box-open-rarity-badge">COMMON</div>
+                    <div class="box-open-divider"></div>
+                    <div class="box-open-gold-num" id="box-open-gold-num">+0G</div>
+                    <div class="box-open-xp-line"  id="box-open-xp-line">+0 XP</div>
+                    <div class="box-open-mats-line" id="box-open-mats-line"></div>
+                    <div class="box-open-hint">탭하여 닫기</div>
+                </div>
+            </div>
+        </div>
 
         <!-- Mine Mode HUD (Moved outside ingame-hud to avoid clipping the timer text) -->
         <div id="mine-hud" class="hidden"
@@ -419,6 +548,21 @@
                         style="color:#00ffff; border-color:rgba(0,255,255,0.5);">⭐ SP +100</button>
                     <button class="qa-btn" id="btn-qa-add-gold"
                         style="color:#ffd700; border-color:rgba(255,215,0,0.5);">💰 골드 +1M</button>
+
+                    <!-- 랜덤 박스 생성 -->
+                    <div style="font-family:'Orbitron',sans-serif;font-size:9px;color:#ff6600;letter-spacing:1px;border-top:1px solid rgba(255,100,0,0.3);padding-top:5px;margin-top:2px;">📦 드랍 박스 생성</div>
+                    <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px;">
+                        <button class="qa-btn" id="qa-box-common"    style="font-size:9px;color:#cccccc;border-color:rgba(180,180,180,0.5);">□ COMMON</button>
+                        <button class="qa-btn" id="qa-box-uncommon"  style="font-size:9px;color:#00dd55;border-color:rgba(0,220,80,0.5);">◆ UNCOMMON</button>
+                        <button class="qa-btn" id="qa-box-rare"      style="font-size:9px;color:#2277ff;border-color:rgba(60,130,255,0.5);">★ RARE</button>
+                        <button class="qa-btn" id="qa-box-epic"      style="font-size:9px;color:#cc33ff;border-color:rgba(200,60,255,0.5);">✦ EPIC</button>
+                        <button class="qa-btn" id="qa-box-legendary" style="font-size:9px;color:#ffaa00;border-color:rgba(255,170,0,0.6);grid-column:1/-1;">◈ LEGENDARY</button>
+                    </div>
+
+                    <!-- 조합 재료 지급 -->
+                    <div style="font-family:'Orbitron',sans-serif;font-size:9px;color:#ff6600;letter-spacing:1px;border-top:1px solid rgba(255,100,0,0.3);padding-top:5px;margin-top:2px;">⚗️ 조합 재료 지급</div>
+                    <button class="qa-btn" id="qa-give-materials" style="color:#aaffcc;border-color:rgba(100,255,150,0.4);">🪛💎🌀 재료 세트 지급</button>
+
                     <button class="qa-btn" id="qa-add-mine-key"
                         style="color:#ffd700; border-color:rgba(255,215,0,0.5);">🔑 광산 열쇠 +30s</button>
                     <!-- Map Scale Buttons -->
@@ -870,7 +1014,7 @@
         </div>
     </div>
 
-    <script src="01_script.js?v=17"></script>
+    <script src="01_script.js?v=30"></script>
     <!-- Jewel Opening Animation Overlay -->
     <div id="jewel-opening-overlay" class="hidden">
         <div id="opening-box-container">
